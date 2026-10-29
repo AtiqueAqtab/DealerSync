@@ -1,0 +1,121 @@
+# v0.4.0 architecture proposal
+
+Status: proposed for review, 2026-10-27. Only Milestone 1 documentation work is authorized. The choices below are
+provisional, including the supplied role restrictions; they are not implemented or accepted architecture decisions.
+See the [nine delivery milestones](ROADMAP.md#v040--reliability-security-and-workflow-improvements) for sequencing.
+
+## Scope and boundaries
+
+Prepare one dealership for a controlled pilot without public network exposure. Keep loopback defaults until a specific
+private deployment is reviewed. No direct Shopify inventory writes are in v0.4.0 scope. Authentication does not make
+the application ready for public hosting or certify live Shopify CSV import compatibility.
+
+Keep HTTP/session/policy concerns in the API, persistence in Infrastructure, and matching/approval rules in Core.
+Unverified or missing suppliers, invalid/overflowing stock, ambiguity, and untrusted normalized matches must still block
+updates. Preserve approved zero, null approval, source identity, CSV headers, formula protection, and whole-file export
+blocking. A staff role cannot override these safeguards. The published v0.3.0 tag remains unchanged.
+
+## Identity, sessions, and CSRF
+
+Propose ASP.NET Core Identity with PostgreSQL unless an existing organizational identity provider is selected first.
+Local Identity offers controlled provisioning without an external service, but makes password recovery, lockout, MFA,
+and offboarding local responsibilities. An organizational OIDC provider can centralize those tasks, with availability
+and configuration dependencies. Choose one initial path; review any packages and schema changes before implementation.
+
+Use a same-origin HTTPS browser application. ASP.NET handles authentication and issues a Secure, HttpOnly, host-only
+session cookie; avoid browser storage of authentication tokens. With OIDC, authentication stays in the backend and the
+browser still uses a cookie session. Define session duration, idle/absolute expiry, and revocation timing explicitly.
+Account disablement or permission changes must invalidate access within the agreed interval; stale cookie role claims
+are not sufficient. Protect persisted Data Protection keys, plan rotation/recovery, and decide which restarts or restores
+should force fresh login. No public self-registration or committed/default administrative password is proposed.
+
+Require authentication by default with explicit exceptions for sign-in/bootstrap needs and minimal liveness. Return API
+401/403 responses, not successful HTML login pages. React may guide navigation, but server policies govern access.
+Logout, expiry, and account changes must clear reconciliation state and abort/discard pending work in that browser.
+
+Cookie authentication requires CSRF protection for state-changing requests, including sign-in/sign-out, JSON mapping
+creation/verification, multipart reconciliation, and any export-issuance action. Review the upload endpoint's existing
+`DisableAntiforgery()` explicitly. Protect JSON actions as well as forms; SameSite, Host filtering, and CORS are not
+substitutes. Test valid, missing, and invalid request tokens through real browser sessions. Do not disable security for
+the entire Testing environment; seed synthetic accounts in disposable fixtures and keep explicit unauthenticated tests.
+
+## Proposed authorization and provenance
+
+| Operation | Proposed server policy |
+| --- | --- |
+| Read permitted mappings/summaries, reconcile, create pending mappings, obtain diagnostics | Operator or Supervisor capability; run visibility still needs a decision |
+| Verify a mapping | Supervisor capability AND authenticated actor differs from recorded creator |
+| Obtain an approved Shopify inventory CSV | Supervisor capability; inventory approval rules still apply |
+| Manage staff/accounts/role assignments | Administrator capability |
+
+No self-verification is proposed initially. The creator must be assigned from the authenticated server context, never a
+client-supplied user ID. Milestone 5 needs creator/provenance persistence to enforce this, before the broader audit work
+in Milestone 6. A single staff member cannot satisfy a two-person requirement; staffing and recovery need review.
+Administrator does not provisionally bypass inventory safeguards or the no-self-verification rule. Whether Administrator
+inherits business capabilities or needs an explicit Supervisor assignment remains unresolved.
+
+The current detailed response embeds `approvedInventoryExport.csv`. Hiding the download button would leave the file
+available to an Operator through the API. Enforce the export policy on every response variant that could return it,
+including the existing detailed JSON path. Coordinate any JSON contract change; preserve the inventory CSV contract.
+Diagnostics and approved imports remain distinct. This policy controls server-issued exports, not copying visible data
+or modifying a file after downloading it. Endpoint shape and issuance storage are not selected by this document.
+
+## Auditability and shared-state consistency
+
+Propose stable actor identifiers for new mapping creation/verification and reconciliation activity, plus a small durable
+record of security-sensitive actions. Operational logs need correlation, outcome, counts, duration, and redaction;
+they are not a durable audit trail. Record export generation/issuance accurately, without claiming browser receipt or
+Shopify import. Full historical item snapshots remain later roadmap work.
+
+Review additive migrations separately. Preserve existing mapping IDs, verification states, quantities, and timestamps.
+Legacy actors are unknown; do not fabricate a verifier or silently reset trusted mappings. How legacy records can be
+reviewed under the no-self-verification policy is unresolved. Define account deactivation, foreign-key behavior, audit
+retention/access, and failure handling; account removal must not cascade-delete inventory mappings or evidence.
+Successful mapping mutations and required audit/revision changes should be transactionally consistent.
+
+The React provider's version is local to one context. Propose a server-backed mapping revision updated with mapping
+mutations. Before export issuance, recheck account/policy, access to the run, source identity, and mapping consistency.
+Use a consistent snapshot or guarded transaction and reject changes detected during generation. A separate revision
+check followed by downloading old embedded CSV has a race. Decide the actual consistency mechanism before coding it.
+An exported offline file cannot be revoked, and changes after issuance cannot be prevented by browser invalidation.
+
+## Export issuance options: decision deferred
+
+| Option | Benefits | Security, storage, and workflow costs |
+| --- | --- | --- |
+| Re-upload original CSV files and recompute on issuance | Avoids a retained inventory snapshot; reuses real import/matching/export safeguards | Extra transfer/CPU and repeated file selection; prove which reviewed inputs are being used with server-derived provenance. Changed inputs or mapping revisions need fresh review, not a silently different download. |
+| Retain a temporary server-side snapshot | Supervisor can review the same inputs/result without another upload | Sensitive inventory retention; requires ownership/access checks, expiry, size limits, cleanup on failure/restart, protected storage, and revision checks. Choose memory vs disk/database and recovery behavior explicitly. |
+
+Neither option is selected. Both must derive approval on the server, deny Operator access to approved CSV content,
+preserve exact variant/location/current/new fields, and reject stale/unauthorized issuance. Never accept client-provided
+approved quantities as authority. A client-supplied hash alone is not trusted provenance. Review source-binding, review
+confirmation, run sharing, retention, encryption/access control, concurrency, and measured cost before choosing.
+Persisting full uploads or detailed history is not implied by proposing a revision or an audit record.
+
+## Deployment and unresolved decisions
+
+Propose a single application instance for one dealership, built React assets and API under one HTTPS origin, with
+PostgreSQL private. Keep development Vite separate from the eventual pilot runtime. Choose direct hosting or an approved
+private reverse proxy, certificate ownership, trusted forwarded headers/hosts, firewall rules, service identity, secrets,
+Data Protection key storage, and backup/restore procedures before changing listeners. No public/cloud rollout is approved.
+Extend existing CI; any deployment promotion needs a reviewed target and separate authorization.
+
+| Decision | Status / required review |
+| --- | --- |
+| Local Identity vs organizational IdP | Provisional local Identity; confirm staff provider, network/offline needs, MFA and recovery owner |
+| Operator/Supervisor/Administrator capabilities | Provisional; approve inheritance, provisioning, disablement and least-privilege administration |
+| Supervisor-only exports and no self-verification | Provisional supplied constraints; resolve staffing, unknown legacy creators, and exception/recovery process without a hidden bypass |
+| Session lifetime/revocation and CSRF contract | Unresolved; approve timing, token delivery, key persistence and restore/logout behavior |
+| Run visibility and export source binding | Unresolved; decide shared vs private runs and who can review another operator's input |
+| Re-upload vs temporary snapshots | Unresolved; review both options above before implementing issuance or storage |
+| Identity/provenance/audit/revision schema | Unresolved; review migration, legacy rows, retention, access and transaction behavior |
+| Pilot topology and operational owners | Provisional single dealership/no public exposure; exact private target, TLS, backups and deployment approvals unresolved |
+| Performance budgets | Unresolved; agree product/supplier/mapping counts, concurrency, latency and memory limits before a performance gate |
+
+Milestones 4–7 require the relevant decisions to be approved before their implementation. The next proposed coding task
+is Milestone 2's shared frontend error handling; it does not require identity packages or a database migration.
+
+References: [Identity for browser APIs](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/identity-api-authorization?view=aspnetcore-10.0),
+[antiforgery](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0),
+[authorization policies](https://learn.microsoft.com/en-us/aspnet/core/security/authorization/policies?view=aspnetcore-10.0),
+and [Data Protection](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/configuration/overview?view=aspnetcore-10.0).

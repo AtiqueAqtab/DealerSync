@@ -6,6 +6,24 @@ The roadmap contains **15 milestones**, grouped into six phases. Version numbers
 
 ## Current position
 
+Planning inspection on 2026-10-27 found a clean `planning/v0.4.0` checkout at `08e37ca` before these documentation changes.
+
+- [v0.3.0 is officially published](https://github.com/AtiqueAqtab/DealerSync/releases/tag/v0.3.0), tagged at release commit `7b1d800`.
+- Post-release README cleanup is merged into main at `08e37ca`.
+- Release validation recorded 151 passing backend tests and 24 Playwright tests, plus GitHub Actions on Ubuntu 24.04.
+  These are existing results documented in [TESTING.md](TESTING.md), not tests rerun for v0.4.0 planning.
+- v0.3 already includes safe approved CSV export, same-context invalidation, error recovery, isolated upgrade testing,
+  and CI. Authentication, staff policies, attributable audit records, and measured performance gates are not implemented.
+- History/Settings routes remain placeholders; saved history is summaries. Live Shopify CSV import compatibility remains
+  unverified, and invalidation does not synchronize across tabs or external changes.
+- v0.4.0 Milestone 1 prepares the roadmap and [architecture proposal](ARCHITECTURE_v0.4.0.md). Implementation choices
+  remain provisional and require review. No application behavior, schema, dependencies, or published tag changes here.
+
+The roadmap's 15 milestones are version-level milestones; the nine v0.4.0 delivery milestones below subdivide one version.
+Earlier implementation notes retain their dated state and test counts. Read them as history, not the current release state.
+
+## Historical inspection: October 18, 2026
+
 Repository inspection on October 18, 2026 found:
 
 - Branch: `feature/multi-supplier-inventory`, with a clean working tree before this documentation task and no ahead/behind count relative to its local origin reference. No remote fetch was performed.
@@ -43,7 +61,7 @@ Evidence: `backend/DealerSync.Runner/Program.cs`, Core matching services, Infras
 
 ### v0.2.0 — Backend API and Persistence
 
-Status: implemented; local version tag exists. The README still has an unchecked final-release item. Confirm what that item covers before marking it complete.
+Status: implemented historical release; local version tag exists. The README retains its earlier final-release checkbox as historical information, not an active v0.3 release gate.
 
 Purpose: make reconciliation accessible over HTTP and retain verified SKU relationships between runs.
 
@@ -66,7 +84,7 @@ Evidence: `backend/DealerSync.Api/Endpoints`, `backend/DealerSync.Infrastructure
 
 ### v0.3.0 — React Dashboard and Multi-Supplier Support
 
-Status: release-candidate acceptance passed for `9fb74ea`; final documentation review, merge, and tag approval remain open.
+Status: officially published as `v0.3.0` at `7b1d800`. Post-release README cleanup is merged at `08e37ca`; the earlier acceptance evidence below remains tied to its tested revisions.
 
 Purpose: let staff reconcile files and verify supplier mappings without manual API calls, including products supplied by more than one Lightspeed part number.
 
@@ -81,7 +99,7 @@ Purpose: let staff reconcile files and verify supplier mappings without manual A
 - [x] Mapping-aware approved Shopify inventory download with preserved variant identity and current-stock validation fields.
 - [x] Inventory safety rules for unverified/missing suppliers, invalid quantities, ambiguous data, and approved-update separation.
 - [x] Complete scoped local end-to-end acceptance: fresh clone, synthetic browser workflow, 24 automated browser tests, populated upgrade, and isolated backup/restore drill.
-- [ ] Finish release preparation, documentation, branch review/merge, and an approved `v0.3.0` tag.
+- [x] Finish release preparation, documentation, branch review/merge, and the published `v0.3.0` tag at `7b1d800`.
 
 Dependencies: v0.2 API/persistence, the `AllowMultipleSuppliersPerShopifySku` migration, and consistent API/frontend contracts. The developer reported successfully applying the migration locally; other environments must be checked separately.
 
@@ -207,7 +225,7 @@ local-only/health/CLI/Shopify limits remain separate from synthetic validation.
 
 #### Release milestone 4: Final release-candidate validation
 
-Status: PASS for the scoped local release candidate at `9fb74ea`, awaiting review of uncommitted release documentation.
+Status: complete. Acceptance passed at `9fb74ea`; release documentation was committed as `494f704`, followed by release merge/tag `7b1d800`. The results below are historical acceptance evidence, not a new validation run.
 No blocking production defect was found; no feature, dependency, application-code, or migration change was needed.
 
 A fresh temporary HTTPS clone restored the pinned tools and dependencies. Both builds, all 151 backend tests, all 24
@@ -222,38 +240,147 @@ normal secrets, or persistent volume was used. Supported mapping changes are cre
 editing/deletion was not invented as part of acceptance.
 
 [RELEASE_READINESS.md](RELEASE_READINESS.md) records PASS/NOT VERIFIED criteria, evidence, commands, known limits, and the
-approval/commit/CI/merge/tag sequence. [RELEASE_NOTES_v0.3.0.md](RELEASE_NOTES_v0.3.0.md) is the proposed release text.
+approval/commit/CI/merge/tag sequence. [RELEASE_NOTES_v0.3.0.md](RELEASE_NOTES_v0.3.0.md) preserves the prepared release text; the published release is linked above.
 Live Shopify import remains unverified, invalidation does not synchronize across browser tabs or external changes,
 and authentication/cloud/multi-user operation are outside this release. Real dealership recovery requires its own
-operator-reviewed restore verification. No merge, release, or tag has been created.
+operator-reviewed restore verification. The earlier report's uncommitted/no-tag checklist records its preparation state;
+the release has since been published.
 
-#### Remaining v0.3 work
+#### v0.3 release closeout and continuing limits
 
-1. Review the Milestone 4 report, proposed release notes, and every unverified/unsupported criterion.
-2. After approval, commit and push only the reviewed release documentation; require successful CI for that exact SHA.
-3. Review/approve the release PR and require checks on the resulting release commit; repeat affected acceptance if application code changes.
-4. Confirm the intended target commit and absent `v0.3.0` tag, obtain explicit merge/tag/release approval, and follow the report's proposed sequence.
+Release preparation, documentation commit, merge, and tagging are complete. The earlier review checklist in
+[RELEASE_READINESS.md](RELEASE_READINESS.md) is historical evidence, not a pending instruction to recreate the tag.
+No v0.3 implementation or release gate is reopened by this planning task.
 
-Scope decisions: the supplied v0.3 milestone says CSV uploads, not drag-and-drop specifically, and does not explicitly require a dedicated History page. The older README proposed both drag-and-drop and history UI. Confirm whether those older proposals remain release requirements before adding them. Settings is not an agreed v0.3 requirement. A History page can initially show saved summaries without promising historical item-level details.
-
-Suggested next task: review the final release-candidate report and documentation, then approve specific Git/release actions separately. Passing validation does not authorize them. Dedicated History/Settings screens and unrestricted network deployment are outside the local CSV MVP.
+File selection is implemented; drag-and-drop and dedicated History/Settings workflows were not release requirements.
+Real dealership recovery and live Shopify import still need separately authorized verification. v0.3 remains a trusted,
+single-user local CSV application. Shared staff access, attributable actions, and deployment changes need v0.4 review.
+Preserve these limits and existing supplier/quantity/export safeguards as work continues.
 
 ### v0.4.0 — Reliability, Security and Workflow Improvements
 
-Status: planned; some validation and error handling already exist, but the milestone is not complete.
+Status: planning. Milestone 1's documentation draft is prepared for review; Milestones 2–9 are not implemented.
+The [architecture proposal](ARCHITECTURE_v0.4.0.md) records provisional choices and unresolved decisions. Authorizing this
+plan does not authorize packages, migrations, hosting, or implementation of later milestones.
 
-Purpose: make the dashboard dependable and establish access controls before a dealership pilot.
+Purpose: prepare the released reconciliation workflow for a controlled single-dealership pilot with no public exposure.
+Retain the existing xUnit/Testcontainers/Playwright infrastructure and CI. Do not rebuild completed v0.3 safeguards.
+No direct Shopify writes, unrelated UI redesign, automatic inventory overrides, or full item-history system are in scope.
 
-- [ ] Improve validation and error handling across frontend/API boundaries.
-- [ ] Improve frontend workflows based on v0.3 findings.
-- [ ] Add authentication and authorization.
-- [ ] Introduce a consistent structured logging approach. Framework logging alone does not complete this work.
-- [ ] Extend the v0.3 GitHub Actions CI baseline into an approved deployment workflow.
-- [ ] Measure and improve performance.
+#### Milestone 1: Roadmap and architecture planning
 
-Dependencies: a reviewed v0.3 workflow, representative synthetic test data, and decisions about staff roles and deployment.
+Scope: correct release status, preserve dated evidence, define these nine delivery milestones, and record the proposed
+identity, session, policy, audit, consistency, storage, and deployment boundaries.
 
-Expected outcome: controlled access, useful operational errors/logs, repeatable build/test automation, and measured performance. Preserve existing inventory safeguards while improving the workflow.
+Dependencies: published v0.3 baseline and reviewed assessment. Acceptance: current release facts are accurate; provisional
+choices are distinguished from approvals; all unresolved decisions have a review gate. Verification: inspect Git/release
+references, document links, scope and historical evidence; run `git diff --check`. No application tests or migrations
+are required for this documentation-only step. Risk: treating a proposed architecture or historical test count as current proof.
+
+#### Milestone 2: Shared frontend error handling
+
+Scope: unify error parsing and safe messages in `frontend/src/api/client.ts`, `reconciliation.ts`, and `skuMappings.ts`,
+preserving current backend contracts and cancellation. This is the proposed first coding task after plan approval.
+
+Dependencies: Milestone 1 scope review; no identity/schema decision needed. Acceptance: network, 400, 401, 403, 409, and
+503 errors are distinguishable, raw server bodies are not exposed, corrected requests retry successfully, and failed
+requests never restore approvals. Verification: focused controlled-failure/recovery Playwright cases, existing browser
+suite, build/lint/types; run backend checks if API behavior is touched. Risk: losing actionable validation details or
+mistaking an intentional abort for a failure. Do not implement authentication merely to recognize 401/403.
+
+#### Milestone 3: API error contracts and operational logging
+
+Scope: review stable error codes/correlation and a compatible Problem Details transition; add consistent operation
+outcomes, durations, and redaction through the existing logging framework. Keep known inventory conflicts and database
+outages distinct. Durable audit records remain Milestone 6.
+
+Dependencies: Milestone 2's compatible client and approved error/log fields. Acceptance: expected failures remain useful,
+unknown errors are safe, and operators can correlate responses with logs without credentials, cookies, tokens, raw CSV,
+or unnecessary inventory details. Verification: API failure and captured-log/redaction tests using synthetic values,
+client compatibility tests, then full backend/browser and frontend checks. Risk: API-contract breakage or sensitive logging;
+request approval before adding a logging dependency or sink. Record timing values without imposing unmeasured budgets.
+
+#### Milestone 4: Authentication, sessions, and CSRF
+
+Scope: implement the reviewed identity source, restricted provisioning, sign-in/out/session status, secure cookies,
+expiry/revocation, and request-token protection for JSON and multipart mutations. Require authentication by default.
+
+Dependencies: approved identity/provider, recovery/MFA, HTTPS/session/key-management decisions and any additive migration;
+Milestones 2–3. Acceptance: anonymous protected requests fail, real sessions work, invalid CSRF fails, and logout/expiry
+clears local results and rejects late responses. Verification: real cookie/CSRF browser tests, API authentication cases,
+account recovery/lockout checks, and populated migration tests for any schema change. Seed only disposable test accounts;
+retain explicit unauthenticated tests instead of a global Testing bypass. Risk: cookie/proxy misconfiguration, accidental
+public registration, or session loss/reuse after restart/restore. No private-network rollout occurs at this step.
+
+#### Milestone 5: Authorization policies and account lifecycle
+
+Scope: implement the reviewed Operator, Supervisor, and Administrator capabilities. Propose Supervisor-only approved
+exports and no self-verification initially. Include server-assigned creator/provenance fields needed for this rule;
+they cannot be deferred until Milestone 6. Review their additive migration first.
+
+Dependencies: Milestone 4, approved role inheritance/staffing, legacy-creator and revocation decisions. Acceptance:
+Operator cannot verify or obtain approved CSV through any response variant; even an authorized verifier cannot verify
+their own mapping; account disablement/role changes revoke access within the approved interval. No Administrator bypass
+is assumed. The existing inline `approvedInventoryExport.csv` must obey policy, not just its download button.
+Verification: direct-API policy matrix, two distinct staff identities, browser denied/allowed flows, session revocation,
+and populated v0.3 upgrade preserving legacy records. Risk: stale cookie claims, unknown legacy creators, or an inline
+payload bypass. Confirm the exact API contract before coding; storage/issuance selection remains Milestone 7's review gate.
+
+#### Milestone 6: Attributable actions and durable audit records
+
+Scope: extend Milestone 5 provenance with a minimal durable record for account/security-sensitive actions, mapping
+changes, and reconciliation/export generation. Keep operational logging and full future inventory history separate.
+
+Dependencies: identity/policy model, reviewed retention/access and schema, Milestones 3–5. Acceptance: actor identity
+comes from the server; successful mutations and required audit entries are consistent; denied/failed actions are never
+recorded as successes; existing IDs/verification states survive and legacy actors remain explicitly unknown.
+Verification: transaction/failure tests, actor spoofing and restricted-access tests, populated migration tests, and full
+regression checks. Risk: fabricated history, cascading deletion of evidence, or sensitive retention. Define failure and
+export-event semantics before implementation; generation does not prove file receipt or Shopify import.
+
+#### Milestone 7: Shared-state consistency and safe export issuance
+
+Scope: review a transactional server mapping revision, run/source provenance, current permission checks, and export
+freshness across staff clients while retaining same-provider protection. Evaluate original-file re-upload against
+short-lived server snapshots as described in the architecture document. Neither option is selected.
+
+Dependencies: Milestones 5–6 and explicit approval of run visibility, review confirmation, source binding, storage/TTL,
+cleanup, and concurrency semantics. Acceptance: another client's mapping change cannot issue an obsolete server-approved
+export; changed inputs/results require fresh review; unauthorized or expired requests fail; CSV identity/quantity rules
+stay unchanged. Verification: deterministic two-client races with real APIs/PostgreSQL, spoofed input/revision tests,
+permission/expiry tests, exact CSV checks, and the complete suites. Risk: check-then-download races, sensitive retention,
+or unexpected recomputation. A file already downloaded offline cannot be revoked; do not promise otherwise.
+
+#### Milestone 8: Performance measurement and demonstrated improvements
+
+Scope: generate synthetic workloads around 1,000/10,000/50,000 products where upload limits permit. Measure stage
+latency, memory, queries, payload size, browser filtering, and agreed concurrency; optimize only demonstrated bottlenecks.
+
+Dependencies: Milestone 3 instrumentation and approved workload/budgets; final measurements include the selected auth
+and export paths. Acceptance: repeatable baseline artifacts, agreed latency/memory/concurrency limits, and identical
+approvals/exclusions under load. Verification: opt-in controlled performance runs, correctness comparisons and full
+regressions for optimizations; use calibrated CI checks rather than arbitrary shared-runner timing thresholds.
+Risk: noisy measurements or weakening safeguards for speed. Existing redundant review passes/full mapping loads are
+candidates to investigate, not assumed blocking defects. Additional benchmark dependencies need separate approval.
+
+#### Milestone 9: Private pilot deployment and final gates
+
+Scope: prepare the approved single-dealership target with one HTTPS origin, built frontend assets, private PostgreSQL,
+restricted hosts/proxy handling, protected session keys/secrets, and documented operation/recovery. Extend existing CI
+with the new checks and an explicitly approved deployment promotion; no public hosting or direct Shopify operations.
+
+Dependencies: Milestones 4–8 acceptance, operational owners, approved topology, TLS, backup/restore and deployment access.
+Acceptance: fresh setup, staff policies, session revocation, migrations, backup/restore, failure recovery, measured limits,
+and cleanup pass on the intended private topology. Verification: complete backend/browser/build/lint/types checks,
+populated upgrades, isolated deployment/recovery exercise, CI for the exact revision, and a manual approval gate.
+Risk: exposing Vite/PostgreSQL, trusting arbitrary forwarded headers, leaked deployment secrets, or unsafe automatic
+migration. Packaging does not itself authorize exposure or use of real dealership data.
+
+Each coding milestone uses **Plan → Review → Implement → Test → Explain → Review → Commit**. Preserve the released
+inventory assertions while adding focused coverage. Explain which checks actually ran; do not promise future test counts
+or call an unexecuted CI revision green. No later milestone, dependency, migration, commit, or deployment is authorized
+by this documentation draft. v0.5 remains the separately approved real-data pilot; v1.1/v1.2 retain direct Shopify writes
+and advanced inventory history.
 
 ### v0.5.0 — Dealership Pilot
 
