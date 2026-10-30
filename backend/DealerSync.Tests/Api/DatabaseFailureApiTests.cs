@@ -88,6 +88,12 @@ public class DatabaseFailureApiTests
         var error = await response.Content.ReadFromJsonAsync<DatabaseError>();
         Assert.NotNull(error);
         Assert.Equal("Database unavailable. Check the local database connection and migrations, then try again.", error.Error);
+        using var json = System.Text.Json.JsonDocument.Parse(body);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("database_unavailable", json.RootElement.GetProperty("code").GetString());
+        var correlation = Assert.Single(response.Headers.GetValues("X-Correlation-ID"));
+        Assert.Matches("^[a-f0-9]{32}$", correlation);
+        Assert.Equal(correlation, json.RootElement.GetProperty("correlationId").GetString());
         Assert.DoesNotContain("DO-NOT-EXPOSE-TEST", body);
         Assert.DoesNotContain("Npgsql", body);
         Assert.DoesNotContain("approvedInventoryExport", body);

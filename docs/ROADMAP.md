@@ -260,7 +260,8 @@ Preserve these limits and existing supplier/quantity/export safeguards as work c
 ### v0.4.0 — Reliability, Security and Workflow Improvements
 
 Status: in development. Milestone 1's documentation and Milestone 2 Checkpoints 2A/2B are committed locally.
-Checkpoint 2C is implemented and locally verified, awaiting review and commit. Milestones 3–9 remain planned.
+Checkpoint 2C is committed locally at `0b233f6`. Milestone 3 Checkpoint 3A is implemented and locally verified,
+awaiting review and commit. Checkpoints 3B–3D and Milestones 4–9 remain planned.
 The [architecture proposal](ARCHITECTURE_v0.4.0.md) records provisional choices and unresolved decisions. Authorizing this
 plan does not authorize packages, migrations, hosting, or implementation of later milestones.
 
@@ -296,7 +297,8 @@ frontend production build/application types, ESLint, E2E types, whitespace check
 cases add mapping load/create/verify recovery, safe 401/403 presentation, malformed/non-JSON reconciliation recovery,
 and dashboard history recovery. Existing tests retain approval invalidation, silent navigation cancellation, and rejected
 mapping preservation. See [TESTING.md](TESTING.md#v040-milestone-2-shared-frontend-errors-and-recovery) for details and commands.
-No new backend test or CI result is claimed. Review and commit remain pending; this does not complete v0.4.0.
+Those Checkpoint 2C checks did not include backend tests or a new CI run. Checkpoint 2C was subsequently committed
+at `0b233f6`; the dated results above remain its original validation evidence. This does not complete v0.4.0.
 
 #### Milestone 3: API error contracts and operational logging
 
@@ -309,6 +311,13 @@ unknown errors are safe, and operators can correlate responses with logs without
 or unnecessary inventory details. Verification: API failure and captured-log/redaction tests using synthetic values,
 client compatibility tests, then full backend/browser and frontend checks. Risk: API-contract breakage or sensitive logging;
 request approval before adding a logging dependency or sink. Record timing values without imposing unmeasured budgets.
+
+Checkpoint 3A adds `{error, code, correlationId}` for explicit HTTP errors, a centralized code catalogue/factory, and
+server-generated `X-Correlation-ID` headers. Existing statuses/messages, successful payloads, CSV contents, and export
+blocking remain unchanged. Local validation on 2026-10-29 against `0b233f6` plus uncommitted changes passed 22 focused
+backend tests, the complete 166-test backend suite, 64 client tests, 32 browser tests, backend/frontend builds, lint,
+TypeScript checks, whitespace, and isolated cleanup. No new CI result is claimed. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3a) for scope and limits. Review/commit are pending; global exception handling, CSV-message
+sanitization, structured logs, and frontend metadata handling remain Checkpoints 3B–3D.
 
 #### Milestone 4: Authentication, sessions, and CSRF
 

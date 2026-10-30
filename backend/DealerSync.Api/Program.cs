@@ -1,3 +1,5 @@
+using DealerSync.Api.Errors;
+using DealerSync.Api.Middleware;
 using DealerSync.Api.Endpoints;
 using DealerSync.Core.Services;
 using DealerSync.Infrastructure.Importers;
@@ -36,6 +38,7 @@ var app = builder.Build();
 // Configure HTTP pipeline
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
+app.UseMiddleware<RequestCorrelationMiddleware>();
 app.UseHttpsRedirection();
 
 // Database outages must never expose driver details or produce partial approvals.
@@ -48,11 +51,8 @@ app.Use(async (context, next) =>
     {
         app.Logger.LogWarning("Database operation failed; no result was returned.");
         context.Response.Clear();
-        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        await context.Response.WriteAsJsonAsync(new
-        {
-            error = "Database unavailable. Check the local database connection and migrations, then try again."
-        });
+        await ApiErrors.Create(context, StatusCodes.Status503ServiceUnavailable, ApiErrorCodes.DatabaseUnavailable,
+            "Database unavailable. Check the local database connection and migrations, then try again.").ExecuteAsync(context);
     }
 });
 

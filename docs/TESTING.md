@@ -5,6 +5,47 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 64 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Milestone 3 Checkpoint 3A
+
+Explicit endpoint errors and the existing database-outage response now retain `error` and add `code` and `correlationId`.
+`ApiErrorCodes` defines 12 codes; `ApiErrors` creates JSON responses. The correlation middleware generates a fresh opaque
+32-character hexadecimal ID per request and sets `X-Correlation-ID` at response start, including after the existing
+outage handler clears the response. Client-supplied IDs are ignored. Successful bodies and CSV bytes have no added fields.
+
+`ApiErrorContractTests` adds 15 backend cases covering validation, missing mappings/history, duplicate mappings, legacy
+`error`-only deserialization, JSON content type, correlation consistency/uniqueness, and ignored incoming headers.
+A test-only EF save interceptor holds two concurrent creates until both pre-insert lookups finish, exercising the real
+PostgreSQL uniqueness-race branch. Both conflict paths keep their distinct messages and share `mapping_conflict`.
+The three existing outage cases additionally check the code and matching header/body IDs.
+
+CSV validation text is unchanged. All current `FormatException` responses use the coarse `inventory_data_invalid` code;
+this does not claim every format error is an invalid quantity. Mapping GET now returns the same missing-mapping message
+as verification, with its existing HTTP 404. Three browser response assertions permit the additive fields while still
+checking the original `error` text. Frontend production code is unchanged and ignores the new metadata.
+
+Local validation on 2026-10-29 used `0b233f6` plus the uncommitted Checkpoint 3A changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Focused contract/outage tests | 22 passed |
+| Complete backend suite, including migration/export safeguards | 166 passed |
+| Playwright client-level tests | 64 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Frontend build/application types, ESLint, E2E types | Passed |
+| Whitespace and disposable cleanup | Passed |
+
+The complete Playwright run passed 96 tests. The runner removed its own PostgreSQL container without removing volumes;
+post-run checks confirmed its container and isolated test servers were absent. No new CI result is claimed. Backend runs
+used Testing configuration with an unreachable synthetic startup connection; integration fixtures supplied their own
+disposable databases. The existing validation commands below still apply.
+
+This checkpoint does not normalize framework binding/routing failures or add an unexpected-exception handler. Requests
+rejected before correlation middleware may lack its header. Nested export-blocking warnings remain part of HTTP 200
+responses, with their existing null CSV and diagnostics. CSV-message sanitization, structured operational logs, and
+frontend code/correlation interpretation remain later checkpoints. Correlation is not an authentication token or proof
+of an audit event. These changes do not complete Milestone 3 or v0.4.0.
+
 ## v0.4.0 Milestone 2: shared frontend errors and recovery
 
 Checkpoint 2A introduced `ApiError` kinds, `requestJson<T>`, and safe message selection. Checkpoint 2B routed the existing

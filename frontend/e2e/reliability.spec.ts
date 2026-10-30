@@ -29,7 +29,7 @@ test('invalid file selection and malformed CSV recover after corrected input', a
     await page.getByRole('button', {name: 'Run Reconciliation', exact: true}).click();
     const failedResponse = await failed;
     expect(failedResponse.status()).toBe(400);
-    expect(await failedResponse.json()).toEqual({
+    expect(await failedResponse.json()).toMatchObject({
         error: `Invalid quantity 'abc' for part number '${inventory.supplierA}' at CSV row 2.`,
     });
     await expect(page.getByRole('alert')).toHaveText(

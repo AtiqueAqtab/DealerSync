@@ -1,3 +1,4 @@
+using DealerSync.Api.Errors;
 using CsvHelper;
 using DealerSync.Api.DTOs;
 using DealerSync.Core.Models;
@@ -30,6 +31,7 @@ public static class ReconciliationEndpoints
 
         // Upload inventory files and run reconciliation 
         group.MapPost("/", async (
+                HttpContext context,
                 IFormFile lightspeedFile,
                 IFormFile shopifyFile,
                 ReconciliationService service,
@@ -46,20 +48,16 @@ public static class ReconciliationEndpoints
                 if (lightspeedFile.Length == 0 ||
                     shopifyFile.Length == 0)
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = "Both CSV files must contain data."
-                    });
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.CsvEmpty,
+                        "Both CSV files must contain data.");
                 }
 
                 // Validate file sizes
                 if (lightspeedFile.Length > maxFileSize ||
                     shopifyFile.Length > maxFileSize)
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = "Each CSV file must be 10 MB or smaller."
-                    });
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.CsvTooLarge,
+                        "Each CSV file must be 10 MB or smaller.");
                 }
 
                 // Validate file extensions
@@ -68,10 +66,8 @@ public static class ReconciliationEndpoints
                     !Path.GetExtension(shopifyFile.FileName)
                         .Equals(".csv", StringComparison.OrdinalIgnoreCase))
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = "Only CSV files are supported."
-                    });
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.CsvFileTypeInvalid,
+                        "Only CSV files are supported.");
                 }
 
                 try
@@ -157,24 +153,17 @@ public static class ReconciliationEndpoints
                 }
                 catch (CsvHelperException)
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = "The uploaded CSV files contain invalid CSV data or headers."
-                    });
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.CsvInvalid,
+                        "The uploaded CSV files contain invalid CSV data or headers.");
                 }
                 catch (FormatException ex)
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = ex.Message
-                    });
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.InventoryDataInvalid, ex.Message);
                 }
                 catch (InvalidOperationException ex) when (ex.InnerException is not Npgsql.NpgsqlException)
                 {
-                    return Results.BadRequest(new
-                    {
-                        Error = "Inventory reconciliation failed due to conflicting data."
-                    });
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.ReconciliationConflict,
+                        "Inventory reconciliation failed due to conflicting data.");
                 }
             })
             .WithName("ReconcileInventory")
@@ -194,16 +183,14 @@ public static class ReconciliationEndpoints
         group.MapGet("/history/{id:guid}",
                 async (
                     Guid id,
-                    ReconciliationHistoryRepository repository) =>
+                    ReconciliationHistoryRepository repository, HttpContext context) =>
                 {
                     var run = await repository.GetByIdAsync(id);
 
                     if (run == null)
                     {
-                        return Results.NotFound(new
-                        {
-                            Error = "Reconciliation run not found."
-                        });
+                        return ApiErrors.Create(context, 404, ApiErrorCodes.ReconciliationRunNotFound,
+                        "Reconciliation run not found.");
                     }
 
                     return Results.Ok(run);

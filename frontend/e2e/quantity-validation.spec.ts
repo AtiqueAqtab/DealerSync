@@ -4,7 +4,7 @@ import {downloadDiagnostics} from './diagnostics';
 
 async function expectRejectedUpload(page: Page, response: Response, error: string, displayError = error) {
     expect(response.status()).toBe(400);
-    expect(await response.json()).toEqual({error});
+    expect(await response.json()).toMatchObject({error});
     await expect(page.getByRole('alert')).toHaveText(displayError);
     await expect(page.getByRole('heading', {name: 'Reconciliation Results', exact: true})).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Download Diagnostics CSV', exact: true})).toHaveCount(0);
