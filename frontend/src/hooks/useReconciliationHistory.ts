@@ -1,3 +1,4 @@
+import {getApiErrorMessage} from "../api/client";
 import {useEffect, useState} from "react";
 import {getReconciliationHistory} from "../api/reconciliation";
 import type {ReconciliationRun} from "../types/reconciliation";
@@ -26,9 +27,10 @@ export function useReconciliationHistory(): ReconciliationHistoryState {
                     setRuns(data);
                     setError(null);
                 }
-            } catch {
+            } catch (err) {
+                if (err instanceof Error && err.name === "AbortError") return;
                 if (!controller.signal.aborted) {
-                    setError("Unable to load reconciliation history.");
+                    setError(getApiErrorMessage(err, "Unable to load reconciliation history. Reopen the dashboard to try again."));
                 }
             } finally {
                 if (!controller.signal.aborted) {

@@ -142,5 +142,6 @@ test('a completed old API response cannot restore an export after navigation and
         await expect(page.getByRole('heading', {name: 'No inventory results available', exact: true})).toBeVisible();
         await page.getByRole('navigation', {name: 'Main navigation'}).getByRole('link', {name: 'Reconciliation', exact: true}).click();
         await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
+        await expect(page.getByRole('alert')).toHaveCount(0);
     } finally { release(); }
 });

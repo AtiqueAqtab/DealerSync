@@ -1,3 +1,4 @@
+import {getApiErrorMessage} from "../../api/client";
 import {useEffect, useRef, useState} from "react";
 import {useReconciliation} from "../../hooks/useReconciliation";
 import {FileSpreadsheet, Upload} from "lucide-react";
@@ -88,11 +89,10 @@ export default function ReconciliationPage() {
                 else setError("Reconciliation inputs or mappings changed. Run reconciliation again.");
             }
         } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") return;
             if (controller.signal.aborted) return;
             setError(
-                err instanceof Error
-                    ? err.message
-                    : "An unexpected error occurred."
+                getApiErrorMessage(err, "Unable to reconcile inventory. Try again.")
             );
         } finally {
             if (!controller.signal.aborted) setIsSubmitting(false);

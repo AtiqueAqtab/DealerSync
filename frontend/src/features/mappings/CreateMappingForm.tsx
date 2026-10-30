@@ -1,3 +1,4 @@
+import {getApiErrorMessage} from "../../api/client";
 import {useState} from "react";
 import {Plus} from "lucide-react";
 
@@ -56,10 +57,9 @@ export default function CreateMappingForm({
 
             await onCreated();
         } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") return;
             setError(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to create SKU mapping."
+                getApiErrorMessage(err, "Unable to create SKU mapping. Try again.")
             );
         } finally {
             setIsSubmitting(false);

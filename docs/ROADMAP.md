@@ -259,7 +259,8 @@ Preserve these limits and existing supplier/quantity/export safeguards as work c
 
 ### v0.4.0 — Reliability, Security and Workflow Improvements
 
-Status: planning. Milestone 1's documentation draft is prepared for review; Milestones 2–9 are not implemented.
+Status: in development. Milestone 1's documentation and Milestone 2 Checkpoints 2A/2B are committed locally.
+Checkpoint 2C is implemented and locally verified, awaiting review and commit. Milestones 3–9 remain planned.
 The [architecture proposal](ARCHITECTURE_v0.4.0.md) records provisional choices and unresolved decisions. Authorizing this
 plan does not authorize packages, migrations, hosting, or implementation of later milestones.
 
@@ -280,13 +281,22 @@ are required for this documentation-only step. Risk: treating a proposed archite
 #### Milestone 2: Shared frontend error handling
 
 Scope: unify error parsing and safe messages in `frontend/src/api/client.ts`, `reconciliation.ts`, and `skuMappings.ts`,
-preserving current backend contracts and cancellation. This is the proposed first coding task after plan approval.
+preserving current backend contracts and cancellation. React consumers use the shared display helper with safe
+operation-specific fallbacks; existing invalidation and manual retry behavior stay in place.
 
 Dependencies: Milestone 1 scope review; no identity/schema decision needed. Acceptance: network, 400, 401, 403, 409, and
 503 errors are distinguishable, raw server bodies are not exposed, corrected requests retry successfully, and failed
 requests never restore approvals. Verification: focused controlled-failure/recovery Playwright cases, existing browser
 suite, build/lint/types; run backend checks if API behavior is touched. Risk: losing actionable validation details or
 mistaking an intentional abort for a failure. Do not implement authentication merely to recognize 401/403.
+
+Checkpoint evidence: 2A is committed at `19c4c0a`; 2B at `4a06f77`. Local Checkpoint 2C validation on 2026-10-29,
+using `4a06f77` plus uncommitted changes, passed 64 client-level tests and 32 browser acceptance tests (96 combined),
+frontend production build/application types, ESLint, E2E types, whitespace checks, and isolated cleanup. Eight browser
+cases add mapping load/create/verify recovery, safe 401/403 presentation, malformed/non-JSON reconciliation recovery,
+and dashboard history recovery. Existing tests retain approval invalidation, silent navigation cancellation, and rejected
+mapping preservation. See [TESTING.md](TESTING.md#v040-milestone-2-shared-frontend-errors-and-recovery) for details and commands.
+No new backend test or CI result is claimed. Review and commit remain pending; this does not complete v0.4.0.
 
 #### Milestone 3: API error contracts and operational logging
 

@@ -1,3 +1,4 @@
+import {getApiErrorMessage} from "../../api/client";
 import {useMemo, useRef, useState} from "react";
 
 import {Link2, RefreshCw, Search} from "lucide-react";
@@ -44,7 +45,8 @@ export default function MappingsPage() {
         try {
             const updated = await verifySkuMapping(mapping.id);
             if (updated.id !== mapping.id || !updated.isVerified) {
-                throw new Error("Verification was not confirmed. Refresh the mappings and try again.");
+                setVerificationError("Verification was not confirmed. Refresh the mappings and try again.");
+                return;
             }
             updateMapping(updated);
             // A mapping change makes the previous reconciliation results stale.
@@ -53,8 +55,9 @@ export default function MappingsPage() {
                 `Verified ${updated.lightspeedPartNumber} for ${updated.shopifySku}. Run reconciliation again to use this mapping.`
             );
         } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") return;
             setVerificationError(
-                `Could not verify ${mapping.lightspeedPartNumber}: ${err instanceof Error ? err.message : "An unexpected error occurred."}`
+                getApiErrorMessage(err, "Unable to verify SKU mapping. Refresh and try again.")
             );
         } finally {
             verificationInProgress.current = false;

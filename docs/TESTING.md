@@ -2,7 +2,74 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The suite has 24 Chromium tests: the exact-match smoke test, three supplier-safety tests, seven quantity-validation tests, one diagnostics text/export test, two mapping-workflow tests, five approved-export tests, and five reliability tests. History UI remains outside browser coverage; CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 64 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+
+
+## v0.4.0 Milestone 2: shared frontend errors and recovery
+
+Checkpoint 2A introduced `ApiError` kinds, `requestJson<T>`, and safe message selection. Checkpoint 2B routed the existing
+API clients through that helper. Checkpoint 2C uses `getApiErrorMessage` in mapping loading/refresh, history loading,
+mapping creation/verification, and reconciliation. Known API errors retain reviewed messages; unexpected caught values
+use operation-specific fallbacks. Intentional cancellation does not display an alert. The local verification-confirmation
+warning is explicit UI logic, so it does not depend on displaying an arbitrary exception message.
+
+`frontend/e2e/api-client.spec.ts` contains 64 client-level tests using stubbed fetch responses in a Node worker.
+They do not launch a browser or connect to PostgreSQL. They cover supported HTTP statuses/messages, unsafe and malformed
+responses, network failures, cancellation, JSON/multipart requests, and the migrated public functions. A successful JSON
+parse is not full runtime validation of every response DTO.
+
+`frontend/e2e/api-errors.spec.ts` adds eight real-browser tests:
+
+- Mapping-list HTTP 503 followed by a successful Refresh.
+- Mapping-creation network failure with retained form values, followed by one manual retry and persisted creation.
+- Mapping-verification HTTP 503 followed by one manual retry and persisted verification.
+- Separate HTTP 401 and 403 cases with safe messages, no login redirect, and successful refresh recovery.
+- Separate HTML HTTP 400 and malformed successful JSON reconciliation cases. Previous approved downloads stay absent
+  after failure; the same selected files can produce a fresh approval through the real API.
+- Dashboard history HTTP 503 followed by successful recovery through sidebar re-entry.
+
+Failures are injected at the browser boundary; recovery uses the real React/API/disposable PostgreSQL stack. Unexpected
+response bodies carry synthetic sensitive markers that must not appear in the UI. Write tests count attempts and confirm
+that retrying is a user action. Mapping-list interception stays active until explicit removal, including React StrictMode's
+initial effect replay. Tests use response waits and retrying assertions, without arbitrary sleeps.
+
+Existing tests retain recognized CSV validation, real mapping conflicts, rejected-creation state preservation,
+successful-mutation invalidation, approved zero, CSV downloads, and delayed-response protection. The navigation-cancellation
+regression also checks that returning to reconciliation shows neither an obsolete approved download nor an error alert.
+No provider, backend approval rule, or inventory export contract changed in this checkpoint.
+
+Verification on 2026-10-29, against local parent commit `4a06f77` plus the uncommitted Checkpoint 2C changes:
+
+| Check | Result |
+| --- | --- |
+| Frontend production build / application TypeScript | Passed |
+| ESLint | Passed |
+| E2E TypeScript | Passed |
+| Playwright client-level tests | 64 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Combined isolated run | 96 passed on the first run |
+| Git whitespace checks | Passed |
+| Isolated stack cleanup | Runner removed its own PostgreSQL container without removing volumes; post-run checks found no owned container or isolated test servers |
+
+These are local results, not evidence of a new CI run or a v0.4.0 release. Backend tests were not rerun: there are no backend
+changes. The published v0.3.0 backend baseline remains historical evidence.
+
+With the pinned Node version, existing dependencies/browser installation, .NET tools, and Docker available, run from the
+repository root:
+
+```bash
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The E2E command creates and removes its disposable stack. It does not use development inventory or the development
+database. No new dependencies, authentication flow, automatic write retry, or Shopify operation is involved. The dashboard
+recovers through page re-entry; it has no new Retry control. A lost mutation response does not establish whether the server
+saved the change. Reconcile again after uncertain mapping operations. Cross-tab/external changes, server-side revisions,
+and authentication lifecycle handling remain later work. Do not treat client cancellation as undoing server processing.
 
 ## Supplier safety coverage
 
@@ -53,7 +120,7 @@ The stale-creation regression was run before changing production code. After cor
 
 The workflow helpers navigate through sidebar links after the first page load. `uploadInventoryOnPage` selects files without reloading React, while existing tests retain `uploadInventory` and its initial navigation. Reloading would clear the provider and conceal the regression. Assertions inspect empty results before file selection, since selecting a file also clears old results. Network-response waits and retrying UI assertions synchronize the tests; there are no arbitrary delays.
 
-Clearing results after a successful mapping change is conservative: the user must upload again even if another product was changed. This avoids presenting an old approval as current without adding result-version tracking. These initial tests cover completed requests in one browser context. The reliability tests below extend coverage to a mapping saved during reconciliation. Cross-tab invalidation and broad mapping error recovery remain outside coverage. They also cannot establish that real-world identifiers describe the same product; staff must confirm that before verification.
+Clearing results after a successful mapping change is conservative: the user must upload again even if another product was changed. This avoids presenting an old approval as current without adding result-version tracking. These initial tests cover completed requests in one browser context. The reliability tests below extend coverage to a mapping saved during reconciliation. At that checkpoint, cross-tab invalidation and broad mapping error recovery remained outside coverage; the v0.4.0 cases above add focused mapping recovery checks. They also cannot establish that real-world identifiers describe the same product; staff must confirm that before verification.
 
 ## Milestone 2: recovery, stale results, and local safety
 
