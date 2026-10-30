@@ -100,9 +100,9 @@ for (const input of invalidInputs) {
         });
         const identifier = input.source === 'lightspeed' ? 'part number' : 'SKU';
         await expectRejectedUpload(page, response,
-            `Invalid quantity '${input.value}' for ${identifier} '${inventory.shopifySku}' at CSV row 2.`,
+            `Invalid quantity for ${identifier} at CSV row 2. Enter a whole number within the supported range.`,
             `Invalid quantity for ${identifier} at CSV row 2. Enter a whole number within the supported range.`);
-        // The API contract retains source detail; the shared client does not reflect it.
+        // Neither the API response nor its displayed message should reflect identifiers.
         await expect(page.getByRole('alert')).not.toContainText(inventory.shopifySku);
     });
 }

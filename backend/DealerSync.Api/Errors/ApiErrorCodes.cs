@@ -2,6 +2,12 @@ namespace DealerSync.Api.Errors;
 
 public static class ApiErrorCodes
 {
+    public const string InternalError = "internal_error";
+    public const string RequestInvalid = "request_invalid";
+    public const string UnsupportedMediaType = "unsupported_media_type";
+    public const string RequestTooLarge = "request_too_large";
+    public const string RouteNotFound = "route_not_found";
+    public const string MethodNotAllowed = "method_not_allowed";
     public const string CsvEmpty = "csv_empty";
     public const string CsvTooLarge = "csv_too_large";
     public const string CsvFileTypeInvalid = "csv_file_type_invalid";

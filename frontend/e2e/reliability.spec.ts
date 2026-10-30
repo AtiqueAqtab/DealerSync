@@ -30,7 +30,7 @@ test('invalid file selection and malformed CSV recover after corrected input', a
     const failedResponse = await failed;
     expect(failedResponse.status()).toBe(400);
     expect(await failedResponse.json()).toMatchObject({
-        error: `Invalid quantity 'abc' for part number '${inventory.supplierA}' at CSV row 2.`,
+        error: 'Invalid quantity for part number at CSV row 2. Enter a whole number within the supported range.',
     });
     await expect(page.getByRole('alert')).toHaveText(
         'Invalid quantity for part number at CSV row 2. Enter a whole number within the supported range.');

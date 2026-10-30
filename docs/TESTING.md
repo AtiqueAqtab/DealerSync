@@ -2,8 +2,76 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 64 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 67 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
+
+## v0.4.0 Milestone 3 Checkpoint 3B
+
+The request pipeline runs correlation first, then `ApiExceptionMiddleware`, then HTTPS redirection and the endpoints.
+Binding failures throw into that boundary in every environment. Empty framework error responses are normalized where
+the application can still write a body. The handler does not re-execute requests or retry writes.
+
+Known input failures now have explicit types: `CsvInputException`, `InventoryValidationException`, and
+`ShopifyExportValidationException`. Matching/export conditions and calculations are unchanged; only their expected
+exception types changed. The API no longer catches arbitrary format/operation exceptions as HTTP 400. Importers retain
+their existing internal diagnostics for non-HTTP callers and provide a separately reviewed public message. HTTP quantity
+errors include only the field and CSV row, never the uploaded value or identifier. Internal diagnostic messages must not
+be passed to operational logs.
+
+| Failure | HTTP/code behavior |
+| --- | --- |
+| Known CSV validation | 400 with the existing CSV/inventory code and reviewed text |
+| Known inventory conflict | Existing 400 `reconciliation_conflict` |
+| Unexpected format, operation, or application exception | 500 `internal_error` with fixed safe text |
+| Recognized database outage/wrappers | Existing 503 `database_unavailable` |
+| Invalid JSON, missing form field, invalid bound query | 400 `request_invalid` |
+| Unsupported media type | 415 `unsupported_media_type` |
+| Application-handled request-size rejection | 413 `request_too_large` |
+| Unmatched route / unsupported method | 404 `route_not_found` / 405 `method_not_allowed`; retain Allow |
+| Expected cancellation/disconnect | Abort without generating an error payload |
+| Failure after the response starts | Abort; do not replace status or append JSON |
+
+Known export validation failures still return successful reconciliation diagnostics, counts, and a null approved CSV.
+Their warnings use reviewed text; an unknown typed warning gets a generic warning. Unexpected exporter failures propagate
+to the HTTP 500 boundary. No CSV identity, quantity, header, or whole-file blocking rule changed.
+
+`ExceptionBoundaryTests` adds 23 cases: sensitive quantity values in both sources, missing SKU, malformed CSV, JSON and
+multipart binding, unsupported content/methods, correlation consistency, unexpected failures in Testing and Development,
+and an uncancelled operation-cancellation exception treated as a failure. Tests replace only test database dependencies
+for injected faults. No production fault endpoints exist. Component tests verify abort behavior for cancelled IO/operation
+exceptions and already-started responses. A TestServer streaming test reads the sent prefix, then releases an exception
+and requires an incomplete transfer with no appended error JSON. Existing API tests retain HTTP 200 export blocking,
+diagnostics, approval counts, and null CSV. Exact exception assertions now verify the explicit validation types.
+
+The frontend recognizes the new safe quantity/option-alias messages and retains compatibility with the older messages.
+Three new client tests cover that recognition. Browser/API expectations intentionally stop requiring uploaded identifiers
+in HTTP quantity errors; the tests now require row information and absence of the identifiers.
+
+Local verification on 2026-10-29, using `ebd8f93` plus the uncommitted Checkpoint 3B changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Complete backend suite | 189 passed |
+| Frontend production build / application TypeScript | Passed |
+| ESLint and E2E TypeScript | Passed |
+| Playwright client-level tests | 67 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Combined isolated Playwright run | 99 passed |
+| Whitespace / owned container and process cleanup | Passed |
+
+The first build found a missing namespace import. The first full backend run found two old assertions requiring a SKU
+in the response; they now require the row and reject the SKU. Deprecated streaming-test host construction was replaced.
+Final build and suites passed after the export catch was also narrowed. No new CI result is claimed.
+
+Use the existing commands below with pinned tools and Docker. Backend verification used Testing configuration and an
+unreachable synthetic startup connection; fixtures provided disposable databases. No development data, migrations on an
+existing database, dependency additions, Shopify operations, or Docker volume removal were involved.
+
+A handler cannot retract bytes already sent; clients must reject incomplete transfers. Host/proxy/server rejections before
+the application pipeline can remain outside this JSON contract. Structured operational logging/redaction remains 3C,
+and frontend correlation/code presentation remains 3D. This checkpoint does not promise that every framework/driver log
+is sanitized, or complete Milestone 3 or v0.4.0.
 
 ## v0.4.0 Milestone 3 Checkpoint 3A
 

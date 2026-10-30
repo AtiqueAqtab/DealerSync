@@ -51,6 +51,8 @@ function supportedMessage(status: number, body: unknown): string | undefined {
     // Keep useful location information without reflecting arbitrary inventory text.
     const quantity = /^Invalid quantity '[^\r\n]{0,256}' for (SKU|part number) '[^\r\n]{1,255}' at CSV row ([1-9]\d{0,8})\.$/.exec(message);
     if (quantity) return `Invalid quantity for ${quantity[1]} at CSV row ${quantity[2]}. Enter a whole number within the supported range.`;
+    if (/^Invalid quantity for (SKU|part number) at CSV row [1-9]\d{0,8}\. Enter a whole number within the supported range\.$/.test(message)) return message;
+    if (message === "Shopify CSV contains conflicting option column aliases. Keep only one header for each field.") return message;
     const missingSku = /^A Shopify SKU is required at CSV row ([1-9]\d{0,8})\.$/.exec(message);
     if (missingSku) return `A Shopify SKU is required at CSV row ${missingSku[1]}.`;
     if (/^Ambiguous Shopify CSV column 'Option[123] (Name|Value)'\.$/.test(message)) {

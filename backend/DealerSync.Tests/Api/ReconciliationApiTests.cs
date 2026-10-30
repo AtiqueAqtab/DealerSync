@@ -212,7 +212,8 @@ public class ReconciliationApiTests
         var responseBody = await response.Content.ReadAsStringAsync();
 
         Assert.Contains("Invalid quantity", responseBody);
-        Assert.Contains("ABC123", responseBody);
+        Assert.Contains("CSV row 2", responseBody);
+        Assert.DoesNotContain("ABC123", responseBody);
     }
     [Fact]
     public async Task Reconciliation_InvalidLightspeedQuantity_ReturnsBadRequest()
@@ -240,7 +241,8 @@ public class ReconciliationApiTests
         var responseBody = await response.Content.ReadAsStringAsync();
 
         Assert.Contains("Invalid quantity", responseBody);
-        Assert.Contains("ABC123", responseBody);
+        Assert.Contains("CSV row 2", responseBody);
+        Assert.DoesNotContain("ABC123", responseBody);
     }
 
     [Fact]

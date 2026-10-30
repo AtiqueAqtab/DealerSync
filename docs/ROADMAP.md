@@ -260,8 +260,8 @@ Preserve these limits and existing supplier/quantity/export safeguards as work c
 ### v0.4.0 — Reliability, Security and Workflow Improvements
 
 Status: in development. Milestone 1's documentation and Milestone 2 Checkpoints 2A/2B are committed locally.
-Checkpoint 2C is committed locally at `0b233f6`. Milestone 3 Checkpoint 3A is implemented and locally verified,
-awaiting review and commit. Checkpoints 3B–3D and Milestones 4–9 remain planned.
+Checkpoint 2C is committed locally at `0b233f6` and Milestone 3 Checkpoint 3A at `ebd8f93`.
+Checkpoint 3B is implemented and locally verified, awaiting review and commit. Checkpoints 3C–3D and Milestones 4–9 remain planned.
 The [architecture proposal](ARCHITECTURE_v0.4.0.md) records provisional choices and unresolved decisions. Authorizing this
 plan does not authorize packages, migrations, hosting, or implementation of later milestones.
 
@@ -316,8 +316,16 @@ Checkpoint 3A adds `{error, code, correlationId}` for explicit HTTP errors, a ce
 server-generated `X-Correlation-ID` headers. Existing statuses/messages, successful payloads, CSV contents, and export
 blocking remain unchanged. Local validation on 2026-10-29 against `0b233f6` plus uncommitted changes passed 22 focused
 backend tests, the complete 166-test backend suite, 64 client tests, 32 browser tests, backend/frontend builds, lint,
-TypeScript checks, whitespace, and isolated cleanup. No new CI result is claimed. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3a) for scope and limits. Review/commit are pending; global exception handling, CSV-message
-sanitization, structured logs, and frontend metadata handling remain Checkpoints 3B–3D.
+TypeScript checks, whitespace, and isolated cleanup. No new CI result is claimed. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3a) for scope and limits. Checkpoint 3A was subsequently committed at `ebd8f93`; these remain its original validation results.
+
+Checkpoint 3B adds the safe exception/binding boundary and reviewed CSV/export messages. Known validation failures use
+explicit exception types, so unexpected format/operation failures return HTTP 500 instead of being mislabeled as input
+errors. Correlation is preserved; expected disconnects and already-started failures abort without replacement JSON.
+Known blocked exports retain HTTP 200, diagnostics/counts, and null CSV. No matching or exporter decision/output logic
+changed. Local validation on 2026-10-29 against `ebd8f93` plus uncommitted changes passed 189 backend tests, 67 client tests,
+32 browser tests, backend/frontend builds, lint, application/E2E types, whitespace, and disposable cleanup. These are local
+results, not a CI run. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3b). Review/commit are pending; structured
+logging and frontend metadata presentation remain 3C/3D. Milestone 3 and v0.4.0 are not complete.
 
 #### Milestone 4: Authentication, sessions, and CSRF
 

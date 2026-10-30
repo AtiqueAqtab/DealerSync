@@ -328,3 +328,17 @@ for (const phase of ['before fetch', 'during fetch', 'during body reading'] as c
         expect(calls).toBe(phase === 'before fetch' ? 0 : 1);
     });
 }
+
+
+for (const field of ['SKU', 'part number']) {
+    test(`recognizes the safe backend quantity message for ${field}`, async () => {
+        const message = `Invalid quantity for ${field} at CSV row 2. Enter a whole number within the supported range.`;
+        respond(400, JSON.stringify({error: message}));
+        expect((await failure(400, 'http')).message).toBe(message);
+    });
+}
+test('recognizes the safe backend option alias message', async () => {
+    const message = 'Shopify CSV contains conflicting option column aliases. Keep only one header for each field.';
+    respond(400, JSON.stringify({error: message}));
+    expect((await failure(400, 'http')).message).toBe(message);
+});

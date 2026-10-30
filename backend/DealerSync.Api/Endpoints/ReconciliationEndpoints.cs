@@ -1,3 +1,4 @@
+using DealerSync.Infrastructure.Importers;
 using DealerSync.Api.Errors;
 using CsvHelper;
 using DealerSync.Api.DTOs;
@@ -156,11 +157,11 @@ public static class ReconciliationEndpoints
                     return ApiErrors.Create(context, 400, ApiErrorCodes.CsvInvalid,
                         "The uploaded CSV files contain invalid CSV data or headers.");
                 }
-                catch (FormatException ex)
+                catch (CsvInputException ex)
                 {
-                    return ApiErrors.Create(context, 400, ApiErrorCodes.InventoryDataInvalid, ex.Message);
+                    return ApiErrors.Create(context, 400, ApiErrorCodes.InventoryDataInvalid, ex.PublicMessage);
                 }
-                catch (InvalidOperationException ex) when (ex.InnerException is not Npgsql.NpgsqlException)
+                catch (InventoryValidationException)
                 {
                     return ApiErrors.Create(context, 400, ApiErrorCodes.ReconciliationConflict,
                         "Inventory reconciliation failed due to conflicting data.");

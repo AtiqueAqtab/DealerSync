@@ -140,7 +140,7 @@ public class ApiErrorContractTests(DealerSyncApiFactory factory) : IClassFixture
     [InlineData("empty", "csv_empty", "Both CSV files must contain data.")]
     [InlineData("extension", "csv_file_type_invalid", "Only CSV files are supported.")]
     [InlineData("headers", "csv_invalid", "The uploaded CSV files contain invalid CSV data or headers.")]
-    [InlineData("quantity", "inventory_data_invalid", "Invalid quantity 'abc' for part number 'SYNTHETIC' at CSV row 2.")]
+    [InlineData("quantity", "inventory_data_invalid", "Invalid quantity for part number at CSV row 2. Enter a whole number within the supported range.")]
     [InlineData("duplicate", "reconciliation_conflict", "Inventory reconciliation failed due to conflicting data.")]
     [InlineData("size", "csv_too_large", "Each CSV file must be 10 MB or smaller.")]
     public async Task ReconciliationValidation_PreservesMessages(string scenario, string code, string message)

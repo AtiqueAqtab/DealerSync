@@ -41,9 +41,10 @@ public class LightspeedCsvImporter
                     CultureInfo.InvariantCulture,
                     out var quantity))
             {
-                throw new FormatException(
+                throw new CsvInputException(
                     $"Invalid quantity '{quantityText}' for part number " +
-                    $"'{partNumber}' at CSV row {csv.Parser.Row}.");
+                    $"'{partNumber}' at CSV row {csv.Parser.Row}.",
+                    $"Invalid quantity for part number at CSV row {csv.Parser.Row}. Enter a whole number within the supported range.");
             }
 
             records.Add(new LightspeedInventoryItem

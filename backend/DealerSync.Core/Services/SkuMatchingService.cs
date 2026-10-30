@@ -123,7 +123,7 @@ public class SkuMatchingService
         if (inventoryItems.Any(item =>
                 string.IsNullOrWhiteSpace(item.Location)))
         {
-            throw new InvalidOperationException(
+            throw new InventoryValidationException(
                 "Shopify inventory contains records with missing locations.");
         }
 
@@ -136,7 +136,7 @@ public class SkuMatchingService
         // DealerSync currently supports one Shopify location
         if (locations.Count > 1)
         {
-            throw new InvalidOperationException(
+            throw new InventoryValidationException(
                 "Multiple Shopify locations detected. " +
                 "DealerSync currently supports one inventory location.");
         }
@@ -154,7 +154,7 @@ public class SkuMatchingService
         {
             var duplicate = duplicateShopifyRecords.First();
 
-            throw new InvalidOperationException(
+            throw new InventoryValidationException(
                 $"Duplicate Shopify inventory record detected for " +
                 $"SKU '{duplicate.Sku}' at location '{duplicate.Location}'.");
         }
@@ -175,7 +175,7 @@ public class SkuMatchingService
         {
             var duplicateSku = duplicateLightspeedSkus[0].Key;
 
-            throw new InvalidOperationException(
+            throw new InventoryValidationException(
                 $"Duplicate Lightspeed part number detected: " +
                 $"'{duplicateSku}'. Reconciliation cannot continue.");
         }
@@ -201,7 +201,7 @@ public class SkuMatchingService
                 string.IsNullOrWhiteSpace(mapping.LightspeedPartNumber) ||
                 string.IsNullOrWhiteSpace(mapping.ShopifySku)))
         {
-            throw new InvalidOperationException(
+            throw new InventoryValidationException(
                 "Verified SKU mappings cannot contain empty identifiers.");
         }
 
@@ -215,7 +215,7 @@ public class SkuMatchingService
 
         if (duplicateMappingLightspeed != null)
         {
-            throw new InvalidOperationException(
+            throw new InventoryValidationException(
                 "Conflicting verified SKU mappings detected.");
         }
 
@@ -258,7 +258,7 @@ public class SkuMatchingService
                         shopifySku,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidOperationException(
+                    throw new InventoryValidationException(
                         $"Conflicting inventory assignment: Lightspeed part " +
                         $"'{lightspeedItem.PartNumber}' is claimed by Shopify SKUs " +
                         $"'{existingShopifySku}' and '{shopifySku}'.");
@@ -365,7 +365,7 @@ public class SkuMatchingService
 
             if (normalizedMatches.Count > 1)
             {
-                throw new InvalidOperationException(
+                throw new InventoryValidationException(
                     $"Ambiguous normalized SKU match for " +
                     $"Shopify SKU '{shopifySku}'. " +
                     "Multiple Lightspeed part numbers match.");
@@ -431,7 +431,7 @@ public class SkuMatchingService
 
             if (hasDuplicateContributors)
             {
-                throw new InvalidOperationException(
+                throw new InventoryValidationException(
                     $"Duplicate inventory contributors detected for " +
                     $"Shopify SKU '{match.ShopifyItem.Sku}'.");
             }
@@ -442,7 +442,7 @@ public class SkuMatchingService
 
             if (combinedQuantity > int.MaxValue)
             {
-                throw new InvalidOperationException(
+                throw new InventoryValidationException(
                     $"Combined inventory quantity exceeds the supported " +
                     $"range for Shopify SKU '{match.ShopifyItem.Sku}'.");
             }
@@ -481,7 +481,7 @@ public class SkuMatchingService
 
             if (conflictingQuantities)
             {
-                throw new InvalidOperationException(
+                throw new InventoryValidationException(
                     $"Conflicting inventory quantities found for " +
                     $"SKU '{groupUpdates[0].Sku}' at " +
                     $"location '{groupUpdates[0].Location}'.");
