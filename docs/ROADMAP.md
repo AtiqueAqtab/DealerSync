@@ -261,7 +261,8 @@ Preserve these limits and existing supplier/quantity/export safeguards as work c
 
 Status: in development. Milestone 1's documentation and Milestone 2 Checkpoints 2A/2B are committed locally.
 Checkpoint 2C is committed locally at `0b233f6` and Milestone 3 Checkpoint 3A at `ebd8f93`.
-Checkpoint 3B is implemented and locally verified, awaiting review and commit. Checkpoints 3C–3D and Milestones 4–9 remain planned.
+Checkpoint 3B is committed locally at `92301c8`. Checkpoint 3C is implemented and locally verified, awaiting review
+and commit. Checkpoint 3D and Milestones 4–9 remain planned.
 The [architecture proposal](ARCHITECTURE_v0.4.0.md) records provisional choices and unresolved decisions. Authorizing this
 plan does not authorize packages, migrations, hosting, or implementation of later milestones.
 
@@ -324,8 +325,18 @@ errors. Correlation is preserved; expected disconnects and already-started failu
 Known blocked exports retain HTTP 200, diagnostics/counts, and null CSV. No matching or exporter decision/output logic
 changed. Local validation on 2026-10-29 against `ebd8f93` plus uncommitted changes passed 189 backend tests, 67 client tests,
 32 browser tests, backend/frontend builds, lint, application/E2E types, whitespace, and disposable cleanup. These are local
-results, not a CI run. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3b). Review/commit are pending; structured
-logging and frontend metadata presentation remain 3C/3D. Milestone 3 and v0.4.0 are not complete.
+results, not a CI run. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3b). Checkpoint 3B was subsequently committed at `92301c8`; its dated results above remain historical evidence.
+Milestone 3 and v0.4.0 are not complete.
+
+Checkpoint 3C adds five structured application events: request completion, reconciliation, mapping creation/verification,
+and approved-export generation/decisions. The outer request logger observes final handled statuses, monotonic duration,
+correlation, cancellation, and incomplete transfers. Fixed fields, route templates, and category filters exclude raw
+inventory, URLs/headers, SQL, and exception details. Events distinguish confirmed persistence and CSV generation from
+browser receipt or Shopify import. Local validation on 2026-10-29 against `92301c8` plus uncommitted changes passed 205
+backend tests, 67 client tests, 32 browser tests, backend/frontend builds, lint, application/E2E types, whitespace, and owned
+resource cleanup. No new CI result is claimed. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3c) for the exact
+catalogue, filters, and remaining retention/access/collection/monitoring decisions. Review and commit are pending.
+Operational logs do not complete the later audit trail; frontend correlation presentation remains 3D.
 
 #### Milestone 4: Authentication, sessions, and CSRF
 

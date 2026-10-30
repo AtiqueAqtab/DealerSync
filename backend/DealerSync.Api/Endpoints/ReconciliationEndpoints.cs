@@ -1,3 +1,4 @@
+using DealerSync.Api.Logging;
 using DealerSync.Infrastructure.Importers;
 using DealerSync.Api.Errors;
 using CsvHelper;
@@ -114,6 +115,11 @@ public static class ReconciliationEndpoints
 
                     // Save successful reconciliation results
                     await historyRepository.SaveAsync(result);
+                    var logState = RequestLogState.For(context);
+                    logState.PersistenceConfirmed = true;
+                    logState.LightspeedItemCount = result.LightspeedItemCount;
+                    logState.ShopifyItemCount = result.ShopifyItemCount;
+                    logState.UpdateCount = result.InventoryUpdates.Count;
 
                     // Return downloadable CSV diagnostics
                     if (string.Equals(
@@ -139,9 +145,9 @@ public static class ReconciliationEndpoints
                     // Return detailed JSON when requested
                     if (detailed)
                     {
-                        var detailedResponse =
-                            ReconciliationDetailedResponse.FromResult(result,
-                                ApprovedInventoryExportResponse.FromResult(result, shopifyExporter));
+                        var export = ApprovedInventoryExportResponse.FromResult(result, shopifyExporter);
+                        logState.ExportDisposition = export.Error is not null ? "Blocked" : export.Csv is not null ? "Generated" : "NotRequired";
+                        var detailedResponse = ReconciliationDetailedResponse.FromResult(result, export);
 
                         return Results.Ok(detailedResponse);
                     }

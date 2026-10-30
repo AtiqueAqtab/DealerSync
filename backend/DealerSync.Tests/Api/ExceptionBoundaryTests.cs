@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using DealerSync.Api.Logging;
+using DealerSync.Tests.Logging;
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
@@ -19,7 +22,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Hosting;
 
 namespace DealerSync.Tests.Api;
@@ -165,8 +167,7 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
         var bytes = Encoding.UTF8.GetBytes("already-sent");
         context.Response.Body = new MemoryStream();
         await context.Response.Body.WriteAsync(bytes);
-        var middleware = new ApiExceptionMiddleware(_ => throw new InvalidOperationException(Secret),
-            NullLogger<ApiExceptionMiddleware>.Instance);
+        var middleware = new ApiExceptionMiddleware(_ => throw new InvalidOperationException(Secret));
         await middleware.InvokeAsync(context);
         Assert.True(lifetime.Aborted);
         Assert.Equal(bytes, ((MemoryStream)context.Response.Body).ToArray());
@@ -176,11 +177,19 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
     [Fact]
     public async Task StreamingResponseFailure_EndsTheResponseAfterHeaders()
     {
+        using var logs = new LogCapture();
+        var logged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var host = await new HostBuilder().ConfigureWebHost(web => web.UseTestServer()
-            .ConfigureServices(services => services.AddLogging()).Configure(app =>
+            .ConfigureServices(services =>
+            {
+                services.AddLogging(logging => logging.AddProvider(logs));
+                OperationalLogging.Configure(services);
+            }).Configure(app =>
             {
                 app.UseMiddleware<RequestCorrelationMiddleware>();
+                app.Use(async (context, next) => { try { await next(context); } finally { logged.TrySetResult(); } });
+                app.UseMiddleware<RequestLoggingMiddleware>();
                 app.UseMiddleware<ApiExceptionMiddleware>();
                 app.Run(async context =>
                 {
@@ -204,6 +213,12 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
             using var rest = new MemoryStream();
             await Assert.ThrowsAnyAsync<IOException>(() => stream.CopyToAsync(rest));
             Assert.Empty(rest.ToArray());
+            await logged.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var completed = Assert.Single(logs.Entries, entry => entry.Event == OperationalLogging.RequestCompleted);
+            Assert.Equal("Incomplete", completed.Fields["Outcome"]);
+            Assert.Equal(200, completed.Fields["StatusCode"]);
+            Assert.Null(completed.Exception);
+            Assert.DoesNotContain(Secret, completed.Message);
         }
         finally { release.TrySetResult(); }
     }
@@ -219,8 +234,7 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
         context.Features.Set<IHttpRequestLifetimeFeature>(lifetime);
         context.Response.Body = new MemoryStream();
         var middleware = new ApiExceptionMiddleware(_ => ioFailure
-            ? throw new IOException(Secret) : throw new OperationCanceledException(cancellation.Token),
-            NullLogger<ApiExceptionMiddleware>.Instance);
+            ? throw new IOException(Secret) : throw new OperationCanceledException(cancellation.Token));
         await middleware.InvokeAsync(context);
         Assert.True(lifetime.Aborted);
         Assert.Equal(0, context.Response.Body.Length);

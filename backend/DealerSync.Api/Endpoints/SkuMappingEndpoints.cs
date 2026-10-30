@@ -1,3 +1,4 @@
+using DealerSync.Api.Logging;
 using DealerSync.Api.Errors;
 using DealerSync.Infrastructure.Persistence.Entities;
 using DealerSync.Infrastructure.Persistence.Repositories;
@@ -87,6 +88,7 @@ public static class SkuMappingEndpoints
             try
             {
                 await repository.AddAsync(mapping);
+                RequestLogState.For(context).PersistenceConfirmed = true;
 
                 return Results.Created(
                     $"/api/sku-mappings/{mapping.Id}",
@@ -117,6 +119,7 @@ public static class SkuMappingEndpoints
                     "SKU mapping not found.");
             }
 
+            RequestLogState.For(context).PersistenceConfirmed = true;
             var mapping = await repository.GetByIdAsync(id);
 
             return Results.Ok(mapping);

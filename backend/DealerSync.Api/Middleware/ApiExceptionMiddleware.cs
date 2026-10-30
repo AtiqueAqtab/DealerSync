@@ -1,17 +1,19 @@
+using DealerSync.Api.Logging;
 using DealerSync.Api.Errors;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace DealerSync.Api.Middleware;
 
-public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExceptionMiddleware> logger)
+public sealed class ApiExceptionMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context)
     {
         try
         {
             await next(context);
-            if (context.RequestAborted.IsCancellationRequested) { context.Abort(); return; }
+            if (context.RequestAborted.IsCancellationRequested)
+            { RequestLogState.For(context).TerminalOutcome = "Cancelled"; context.Abort(); return; }
             if (!context.Response.HasStarted && context.Response.StatusCode >= 400 &&
                 context.Response.ContentType is null && context.Response.ContentLength is null or 0)
                 await WriteFailure(context, context.Response.StatusCode);
@@ -20,14 +22,15 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
         {
             if (context.RequestAborted.IsCancellationRequested && error is OperationCanceledException or IOException)
             {
+                RequestLogState.For(context).TerminalOutcome = "Cancelled";
                 context.Abort();
                 return;
             }
             // Already-sent bytes cannot be recalled. End the connection, never append JSON.
-            if (context.Response.HasStarted) { context.Abort(); return; }
+            if (context.Response.HasStarted)
+            { RequestLogState.For(context).TerminalOutcome = "Incomplete"; context.Abort(); return; }
             if (IsDatabaseFailure(error))
             {
-                logger.LogWarning("Database operation failed; no result was returned.");
                 await WriteFailure(context, 503);
             }
             else if (error is BadHttpRequestException badRequest)

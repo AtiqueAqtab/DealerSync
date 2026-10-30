@@ -1,3 +1,4 @@
+using DealerSync.Api.Logging;
 using DealerSync.Api.Errors;
 using DealerSync.Api.Middleware;
 using DealerSync.Api.Endpoints;
@@ -10,6 +11,8 @@ using DealerSync.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddJsonConsole();
+OperationalLogging.Configure(builder.Services);
 
 // Configure PostgreSQL database
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -40,6 +43,7 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
 app.UseMiddleware<RequestCorrelationMiddleware>();
+app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ApiExceptionMiddleware>();
 app.UseHttpsRedirection();
 

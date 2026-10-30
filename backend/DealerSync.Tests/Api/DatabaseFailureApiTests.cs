@@ -98,7 +98,7 @@ public class DatabaseFailureApiTests
         Assert.DoesNotContain("Npgsql", body);
         Assert.DoesNotContain("approvedInventoryExport", body);
         Assert.DoesNotContain("proposedQuantity", body);
-        Assert.Contains(logs.Messages, message => message.Contains("Database operation failed; no result was returned."));
+        Assert.Contains(logs.Messages, message => message.Contains("database_unavailable") && message.Contains("Failed"));
         Assert.DoesNotContain("DO-NOT-EXPOSE-TEST", string.Join('\n', logs.Messages));
     }
 

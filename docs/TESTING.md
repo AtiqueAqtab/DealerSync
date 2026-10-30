@@ -5,6 +5,96 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 67 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Milestone 3 Checkpoint 3C
+
+The API uses `ILogger` and the built-in JSON console formatter. `DealerSync.Operations` is the application category;
+events include UTC timestamps and a scope containing only the server-generated correlation ID. The pipeline is
+correlation, request logging, exception handling, HTTPS redirection, then endpoints. Completion logging runs after the
+exception boundary returns, so handled failures have their final HTTP status. Timing uses monotonic `Stopwatch` elapsed
+time, not wall-clock subtraction.
+
+| Event ID / name | Meaning | Level |
+| --- | --- | --- |
+| 1000 `RequestCompleted` | Final application-pipeline status/outcome and duration | Information for success/cancellation; Warning for rejection; Error for failure/incomplete |
+| 1100 `ReconciliationCompleted` | Reconciliation request outcome, confirmed summary persistence, successful aggregate counts | Same outcome-based level |
+| 1101 `MappingCreationCompleted` | Mapping-creation request outcome and confirmed persistence | Same outcome-based level |
+| 1102 `MappingVerificationCompleted` | Verification request outcome and confirmed persistence | Same outcome-based level |
+| 1200 `ApprovedExportCompleted` | Export generation/decision only: `Generated`, `Blocked`, or `NotRequired` | Warning for blocked; Information otherwise |
+
+All events have fixed `EventName`, `Operation`, and `Outcome` values plus `CorrelationId`. Request events add
+`RouteTemplate`, `Method`, `StatusCode`, `ErrorCode`, and `DurationMs`. Operation events add `StatusCode`, `ErrorCode`,
+`PersistenceConfirmed`, `LightspeedItemCount`, `ShopifyItemCount`, and `UpdateCount`; counts are null on unsuccessful
+requests and on mapping operations. Export events add `ExportDisposition` and `UpdateCount`. Logger event IDs, levels,
+and static message templates are part of the catalogue. No dynamic exception text is a logging argument.
+
+`Succeeded` means the pipeline returned below HTTP 400 without an observed abort or incomplete failure; it does not prove
+browser receipt. `Rejected` is a handled HTTP 4xx. `Failed` is HTTP 5xx or a defensive boundary failure. `Cancelled` means
+the request-abort path was observed. `Incomplete` means an exception occurred after output started. Cancelled/incomplete
+requests can retain an observed status of 200; the outcome prevents that value being mistaken for successful delivery.
+The streaming test verifies this without inventing a 499 or replacing headers already sent.
+
+An export decision has independent semantics: a blocked export is `Rejected` while its successful reconciliation request
+remains HTTP 200/`Succeeded`, with diagnostics/counts and null CSV. `NotRequired` means zero approved updates, not a
+generated file. `Generated` proves generation only, never browser receipt or Shopify import. `PersistenceConfirmed`
+is set only after a save completes; it does not establish delivery or undo a committed write when later work fails.
+No failed/rejected mutation request receives a `Succeeded` mutation event, and no request is replayed.
+
+### Excluded data and framework diagnostics
+
+Never log bodies, CSV bytes, filenames, individual products or inventory quantities, SKUs, part numbers, handles/options,
+locations, credentials/connection strings, cookies, tokens, arbitrary headers, raw request URLs/query/route values,
+SQL/parameters, entities, exception messages, or stack traces. Application fields are constructed from an allowlist.
+Route templates and operation names are selected from fixed known routes; unmatched routes use `Unmatched`. Unsupported
+HTTP method tokens use `OTHER`. The error code comes from the existing response factory; responses are unchanged.
+
+`OperationalLogging.Configure` excludes these category families, including provider-specific/narrower configuration
+rules that could otherwise re-enable them:
+
+- ASP.NET Core hosting request diagnostics, routing, HTTP results, exception diagnostics, Kestrel, host filtering, and
+  HTTP logging; hosting lifetime output is also excluded because it prints listening URLs/content roots.
+- EF Core database commands/connections, update/query events, and change tracking.
+- Npgsql driver logs.
+
+These exclusions prevent raw request-path scopes, SQL/parameter output, and exception arguments entering providers.
+Built-in activity scope enrichment is disabled; only the reviewed application correlation scope is introduced here.
+Unrelated diagnostics such as HTTPS policy warnings and EF model/migration events remain available under their normal
+levels. No HTTP body logging or sensitive-data logging is enabled. This trades low-level transport/SQL diagnostics for
+safe correlated request and operation events. Do not re-enable excluded categories for dealership data without review.
+
+### Verification and operation
+
+`OperationalLoggingTests` adds 16 cases. The shared `LogCapture` inspects rendered messages, structured state, scopes,
+and exception arguments. Tests use synthetic markers in request headers/query/body/filenames, products, and injected
+exceptions; broad test logging exercises the actual EF conflict path and database failures. Another test proves excluded
+provider-specific overrides stay excluded while unrelated diagnostics still reach the provider. Tests cover 400/404/405/
+409/413/415/500/503, success, all export dispositions, correlation, nonnegative durations, failed mutations, cancellation,
+and incomplete responses. The existing real streaming test now also checks its final log outcome. Fault injection is
+isolated to tests; no production testing endpoint exists.
+
+Local validation on 2026-10-29 used `92301c8` plus uncommitted Checkpoint 3C changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Complete backend suite | 205 passed |
+| Frontend build/application types, ESLint, E2E types | Passed |
+| Playwright client-level tests | 67 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Combined isolated Playwright run | 99 passed |
+| Whitespace / owned container and process cleanup | Passed |
+
+The first focused run passed 22 logging/outage cases. Test analyzer warnings and a missing logging namespace import in
+the expanded streaming test were corrected before the final clean build. No new CI run is claimed. The runner removed
+its own PostgreSQL container without removing volumes. A pre-existing unrelated E2E container was left untouched.
+Use the existing root verification commands below, with pinned tools and Docker; databases and inventory remain synthetic.
+
+These are operational logs, not the durable audit trail planned for Milestone 6. There is no external sink or database
+log table. Owners still need to approve retention/deletion periods, local collection and disk limits, access permissions,
+monitoring thresholds, and who investigates failures. Raising the application minimum level suppresses lower-level events.
+Future providers, code changes, or separate tracing/EventSource collection need review; ILogger filters do not govern
+external telemetry. Rejections before this pipeline may have no application completion event. Already-sent bytes cannot
+be recalled, and client cancellation cannot undo a committed write. Correlation presentation remains Checkpoint 3D.
+
 ## v0.4.0 Milestone 3 Checkpoint 3B
 
 The request pipeline runs correlation first, then `ApiExceptionMiddleware`, then HTTPS redirection and the endpoints.
