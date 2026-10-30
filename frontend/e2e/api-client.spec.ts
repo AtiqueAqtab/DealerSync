@@ -1,5 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {ApiError, apiGet, getApiErrorMessage, requestJson} from '../src/api/client';
+import {getReconciliationHistory, runReconciliation} from '../src/api/reconciliation';
+import {createSkuMapping, getSkuMapping, getSkuMappings, verifySkuMapping} from '../src/api/skuMappings';
 
 // These are client-level tests in Playwright's Node worker, not browser workflows.
 // Every request is stubbed; no API, database, browser, or external network is used.
@@ -219,3 +221,110 @@ test('existing apiGet signature and success behavior remain available', async ()
     respond(200, '[{"id":"synthetic"}]');
     await expect(apiGet('/synthetic')).resolves.toEqual([{id: 'synthetic'}]);
 });
+
+
+const mappingRequest = {lightspeedPartNumber: 'SYNTHETIC-PART', shopifySku: 'SYNTHETIC-SKU'};
+const lightspeedFile = new File(['Part Number,Description,Qty\nSYNTHETIC-PART,Test,7\n'], 'lightspeed.csv');
+const shopifyFile = new File(['SKU,Location,On hand (current)\nSYNTHETIC-SKU,Ottawa,2\n'], 'shopify.csv');
+const publicClients = [
+    {name: 'apiGet', path: '/synthetic', invoke: () => apiGet('/synthetic')},
+    {name: 'history', path: '/api/reconciliation/history', invoke: () => getReconciliationHistory()},
+    {name: 'mapping list', path: '/api/sku-mappings', invoke: () => getSkuMappings()},
+    {name: 'mapping detail', path: '/api/sku-mappings/synthetic%2Fid', invoke: () => getSkuMapping('synthetic/id')},
+    {name: 'mapping creation', path: '/api/sku-mappings', method: 'POST', invoke: () => createSkuMapping(mappingRequest)},
+    {name: 'mapping verification', path: '/api/sku-mappings/synthetic%2Fid/verify', method: 'PATCH', invoke: () => verifySkuMapping('synthetic/id')},
+    {name: 'reconciliation', path: '/api/reconciliation?detailed=true', method: 'POST', invoke: () => runReconciliation(lightspeedFile, shopifyFile)},
+];
+
+for (const client of publicClients) {
+    test(`${client.name} preserves its request contract and response`, async () => {
+        const result = {id: 'synthetic', quantity: 0, approved: null};
+        let calls = 0;
+        globalThis.fetch = async (path, options) => {
+            calls++;
+            expect(path).toBe(client.path);
+            expect(options?.method ?? 'GET').toBe('method' in client ? client.method : 'GET');
+            const headers = new Headers(options?.headers);
+            expect(headers.get('Accept')).toBe(client.name === 'reconciliation' ? '*/*' : 'application/json');
+            if (client.name === 'mapping creation') {
+                expect(headers.get('Content-Type')).toBe('application/json');
+                expect(options?.body).toBe(JSON.stringify(mappingRequest));
+            } else {
+                expect(headers.has('Content-Type')).toBe(false);
+                if (client.name === 'reconciliation') {
+                    expect(options?.body).toBeInstanceOf(FormData);
+                    const form = options?.body as FormData;
+                    expect([...form.keys()]).toEqual(['lightspeedFile', 'shopifyFile']);
+                    expect(form.get('lightspeedFile')).toBe(lightspeedFile);
+                    expect(form.get('shopifyFile')).toBe(shopifyFile);
+                } else expect(options?.body).toBeUndefined();
+            }
+            return Response.json(result, {status: client.name === 'mapping creation' ? 201 : 200});
+        };
+        await expect(client.invoke()).resolves.toEqual(result);
+        expect(calls).toBe(1);
+    });
+
+    test(`${client.name} uses shared safe HTTP, network, and invalid-response handling without retries`, async () => {
+        for (const status of [400, 401, 403, 404, 409, 503, 500]) {
+            let calls = 0;
+            globalThis.fetch = async () => {
+                calls++;
+                return Response.json({error: sensitive}, {status});
+            };
+            const error: unknown = await client.invoke().catch((error: unknown) => error);
+            expect(error).toBeInstanceOf(ApiError);
+            expect(error).toMatchObject({status, kind: 'http'});
+            expect(getApiErrorMessage(error, 'fallback')).not.toContain('SYNTHETIC-NEVER-DISPLAY');
+            expect(calls).toBe(1);
+        }
+        for (const body of ['', '<html>synthetic error</html>', '{invalid']) {
+            respond(400, body);
+            await expect(client.invoke()).rejects.toMatchObject({status: 400, kind: 'http'});
+        }
+        respond(200, '{invalid');
+        await expect(client.invoke()).rejects.toMatchObject({status: 200, kind: 'invalid-response'});
+        let calls = 0;
+        globalThis.fetch = async () => { calls++; throw new Error(sensitive); };
+        await expect(client.invoke()).rejects.toMatchObject({status: 0, kind: 'network'});
+        expect(calls).toBe(1);
+    });
+}
+
+test('migrated reconciliation and mapping clients retain supported validation and conflict messages', async () => {
+    respond(400, JSON.stringify({error: "Invalid quantity 'abc' for SKU 'SYNTHETIC-SKU' at CSV row 2."}));
+    await expect(runReconciliation(lightspeedFile, shopifyFile)).rejects.toMatchObject({
+        status: 400, message: 'Invalid quantity for SKU at CSV row 2. Enter a whole number within the supported range.',
+    });
+    respond(409, JSON.stringify({error: 'This Lightspeed part number is already mapped.'}));
+    await expect(createSkuMapping(mappingRequest)).rejects.toMatchObject({
+        status: 409, message: 'This Lightspeed part number is already mapped.',
+    });
+    respond(404, JSON.stringify({error: 'SKU mapping not found.'}));
+    await expect(verifySkuMapping('synthetic')).rejects.toMatchObject({status: 404, message: 'SKU mapping not found.'});
+});
+
+for (const phase of ['before fetch', 'during fetch', 'during body reading'] as const) {
+    test(`migrated reconciliation preserves cancellation ${phase}`, async () => {
+        const controller = new AbortController();
+        let calls = 0;
+        if (phase === 'before fetch') controller.abort();
+        globalThis.fetch = async (_path, options) => {
+            calls++;
+            expect(options?.signal).toBe(controller.signal);
+            if (phase === 'during fetch') {
+                controller.abort();
+                throw controller.signal.reason;
+            }
+            const response = Response.json({});
+            response.json = async () => {
+                controller.abort();
+                throw controller.signal.reason;
+            };
+            return response;
+        };
+        await expect(runReconciliation(lightspeedFile, shopifyFile, controller.signal))
+            .rejects.toMatchObject({name: 'AbortError'});
+        expect(calls).toBe(phase === 'before fetch' ? 0 : 1);
+    });
+}

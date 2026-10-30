@@ -18,20 +18,7 @@ export class ApiError extends Error {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-    const response = await fetch(path, {
-        headers: {
-            Accept: "application/json",
-        },
-    });
-
-    if (!response.ok) {
-        throw new ApiError(
-            response.status,
-            `Request failed (${response.status})`,
-        );
-    }
-
-    return (await response.json()) as T;
+    return requestJson<T>(path);
 }
 
 // Only these existing API messages may pass through unchanged. New backend messages

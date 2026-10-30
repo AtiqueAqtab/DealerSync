@@ -2,10 +2,10 @@ import type {Page, Response} from '@playwright/test';
 import {test, expect, createSupplierMapping, reconcileSuppliers, uploadInventory} from './support';
 import {downloadDiagnostics} from './diagnostics';
 
-async function expectRejectedUpload(page: Page, response: Response, error: string) {
+async function expectRejectedUpload(page: Page, response: Response, error: string, displayError = error) {
     expect(response.status()).toBe(400);
     expect(await response.json()).toEqual({error});
-    await expect(page.getByRole('alert')).toContainText(error);
+    await expect(page.getByRole('alert')).toHaveText(displayError);
     await expect(page.getByRole('heading', {name: 'Reconciliation Results', exact: true})).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Download Diagnostics CSV', exact: true})).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
@@ -100,7 +100,10 @@ for (const input of invalidInputs) {
         });
         const identifier = input.source === 'lightspeed' ? 'part number' : 'SKU';
         await expectRejectedUpload(page, response,
-            `Invalid quantity '${input.value}' for ${identifier} '${inventory.shopifySku}' at CSV row 2.`);
+            `Invalid quantity '${input.value}' for ${identifier} '${inventory.shopifySku}' at CSV row 2.`,
+            `Invalid quantity for ${identifier} at CSV row 2. Enter a whole number within the supported range.`);
+        // The API contract retains source detail; the shared client does not reflect it.
+        await expect(page.getByRole('alert')).not.toContainText(inventory.shopifySku);
     });
 }
 

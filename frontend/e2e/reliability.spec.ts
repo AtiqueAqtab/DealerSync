@@ -27,8 +27,15 @@ test('invalid file selection and malformed CSV recover after corrected input', a
         buffer: Buffer.from(`Part Number,Description,Qty\n${inventory.supplierA},Synthetic,abc\n`)});
     const failed = page.waitForResponse('**/api/reconciliation?detailed=true');
     await page.getByRole('button', {name: 'Run Reconciliation', exact: true}).click();
-    expect((await failed).status()).toBe(400);
-    await expect(page.getByRole('alert')).toContainText('abc');
+    const failedResponse = await failed;
+    expect(failedResponse.status()).toBe(400);
+    expect(await failedResponse.json()).toEqual({
+        error: `Invalid quantity 'abc' for part number '${inventory.supplierA}' at CSV row 2.`,
+    });
+    await expect(page.getByRole('alert')).toHaveText(
+        'Invalid quantity for part number at CSV row 2. Enter a whole number within the supported range.');
+    await expect(page.getByRole('alert')).not.toContainText('abc');
+    await expect(page.getByRole('alert')).not.toContainText(inventory.supplierA);
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
     const corrected = (await readFile(new URL('./fixtures/lightspeed-suppliers.csv', import.meta.url), 'utf8'))
         .replaceAll('{{CASE}}', inventory.namespace);
@@ -70,7 +77,7 @@ for (const failure of ['server', 'network'] as const) {
             expect(attempts).toBe(1);
             held.release();
             await expect(page.getByRole('alert')).toHaveText(failure === 'server'
-                ? 'Reconciliation is unavailable. Check that the API and local database are running, then try again.'
+                ? 'DealerSync is unavailable. Check that the API and local database are running, then try again.'
                 : 'Could not reach the API. Check that DealerSync is running and try again.');
             await expect(page.getByRole('alert')).not.toContainText('NEVER-DISPLAY-THIS');
             await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
