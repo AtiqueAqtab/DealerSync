@@ -2,6 +2,8 @@ import type {Page} from '@playwright/test';
 import {test, expect, createSupplierMapping, uploadInventory} from './support';
 
 const sensitive = 'SYNTHETIC-SECRET-MARKER';
+const reference = '0123456789abcdef0123456789abcdef';
+const otherReference = 'fedcba9876543210fedcba9876543210';
 const unavailable = 'DealerSync is unavailable. Check that the API and local database are running, then try again.';
 const mappingsUrl = '**/api/sku-mappings';
 const reconcileUrl = '**/api/reconciliation?detailed=true';
@@ -18,14 +20,22 @@ async function safeAlert(page: Page, message: string) {
 test('mapping list server failure recovers through Refresh', async ({page, request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, false);
     await page.route(mappingsUrl, (route) => route.fulfill({status: 503, contentType: 'application/json',
-        body: JSON.stringify({error: `Password=${sensitive}; System.Exception`})}));
+        headers: {'X-Correlation-ID': reference},
+        body: JSON.stringify({error: `Password=${sensitive}; System.Exception`, code: 'database_unavailable', correlationId: reference})}));
     await page.goto('/mappings');
     await safeAlert(page, unavailable);
+    const referenceField = page.getByRole('textbox', {name: 'Error reference', exact: true});
+    await expect(referenceField).toHaveValue(reference);
+    await expect(referenceField).toHaveAttribute('readonly', '');
+    await referenceField.focus();
+    expect(await referenceField.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd]))
+        .toEqual([0, reference.length]);
     await page.unroute(mappingsUrl);
     const refreshed = page.waitForResponse(mappingsUrl);
     await page.getByRole('button', {name: 'Refresh', exact: true}).click();
     expect((await refreshed).status()).toBe(200);
     await expect(page.getByRole('row').filter({hasText: inventory.supplierA})).toContainText('Unverified');
+    await expect(referenceField).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -98,9 +108,11 @@ for (const [status, message] of [
 ] as const) {
     test(`HTTP ${status} is safe and does not introduce a login redirect`, async ({page}) => {
         await page.route(mappingsUrl, (route) => route.fulfill({status, contentType: 'application/json',
-            body: JSON.stringify({error: sensitive})}));
+            headers: {'X-Correlation-ID': reference},
+            body: JSON.stringify({error: sensitive, correlationId: status === 401 ? otherReference : sensitive})}));
         await page.goto('/mappings');
         await safeAlert(page, message);
+        await expect(page.getByRole('textbox', {name: 'Error reference', exact: true})).toHaveCount(0);
         await expect(page).toHaveURL(/\/mappings$/);
         await page.unroute(mappingsUrl);
         const refreshed = page.waitForResponse(mappingsUrl);
@@ -119,9 +131,12 @@ for (const [name, status, contentType, body, message] of [
         await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
         const approved = page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true});
         await expect(approved).toBeEnabled();
-        await page.route(reconcileUrl, (route) => route.fulfill({status, contentType, body}));
+        await page.route(reconcileUrl, (route) => route.fulfill({status, contentType, body,
+            headers: status === 200 ? {'X-Correlation-ID': reference} : {}}));
         await page.getByRole('button', {name: 'Run Reconciliation', exact: true}).click();
         await safeAlert(page, message);
+        if (status === 200) await expect(page.getByRole('textbox', {name: 'Error reference', exact: true})).toHaveValue(reference);
+        else await expect(page.getByRole('textbox', {name: 'Error reference', exact: true})).toHaveCount(0);
         await expect(approved).toHaveCount(0);
         await expect(page.getByRole('heading', {name: 'Reconciliation Results', exact: true})).toHaveCount(0);
         await expect(page.getByText('lightspeed-suppliers.csv', {exact: true})).toBeVisible();
@@ -133,6 +148,7 @@ for (const [name, status, contentType, body, message] of [
         expect(response.status()).toBe(200);
         expect((await response.json()).matches[0].proposedQuantity).toBe(3);
         await expect(approved).toBeEnabled();
+        await expect(page.getByRole('textbox', {name: 'Error reference', exact: true})).toHaveCount(0);
         await expect(page.getByRole('alert')).toHaveCount(0);
     });
 }

@@ -1,4 +1,5 @@
-import {getApiErrorMessage} from "../../api/client";
+import ApiErrorNotice from "../../components/ApiErrorNotice";
+import {getApiErrorDisplay, type ApiErrorDisplay} from "../../api/client";
 import {useMemo, useRef, useState} from "react";
 
 import {Link2, RefreshCw, Search} from "lucide-react";
@@ -25,7 +26,7 @@ export default function MappingsPage() {
     const [filter, setFilter] = useState<MappingFilter>("all");
     const [verifyingId, setVerifyingId] = useState<string | null>(null);
     const verificationInProgress = useRef(false);
-    const [verificationError, setVerificationError] = useState<string | null>(null);
+    const [verificationError, setVerificationError] = useState<string | ApiErrorDisplay | null>(null);
     const [verificationSuccess, setVerificationSuccess] = useState<string | null>(null);
     const {setResult} = useReconciliation();
 
@@ -57,7 +58,7 @@ export default function MappingsPage() {
         } catch (err) {
             if (err instanceof Error && err.name === "AbortError") return;
             setVerificationError(
-                getApiErrorMessage(err, "Unable to verify SKU mapping. Refresh and try again.")
+                getApiErrorDisplay(err, "Unable to verify SKU mapping. Refresh and try again.")
             );
         } finally {
             verificationInProgress.current = false;
@@ -121,9 +122,7 @@ export default function MappingsPage() {
             </p>
 
             {verificationError && (
-                <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                    {verificationError}
-                </p>
+                <ApiErrorNotice error={verificationError}/>
             )}
             {verificationSuccess && (
                 <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
@@ -204,12 +203,7 @@ export default function MappingsPage() {
                             Loading SKU mappings...
                         </p>
                     ) : error ? (
-                        <p
-                            role="alert"
-                            className="px-6 py-12 text-center text-sm text-red-600 dark:text-red-400"
-                        >
-                            {error}
-                        </p>
+                        <ApiErrorNotice error={error}/>
                     ) : filteredMappings.length === 0 ? (
                         <div className="px-6 py-14 text-center">
                             <Link2

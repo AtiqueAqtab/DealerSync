@@ -261,8 +261,8 @@ Preserve these limits and existing supplier/quantity/export safeguards as work c
 
 Status: in development. Milestone 1's documentation and Milestone 2 Checkpoints 2A/2B are committed locally.
 Checkpoint 2C is committed locally at `0b233f6` and Milestone 3 Checkpoint 3A at `ebd8f93`.
-Checkpoint 3B is committed locally at `92301c8`. Checkpoint 3C is implemented and locally verified, awaiting review
-and commit. Checkpoint 3D and Milestones 4–9 remain planned.
+Checkpoint 3B is committed locally at `92301c8` and Checkpoint 3C at `90382d1`. Milestone 3 is locally
+implementation-complete through Checkpoint 3D; its changes await review and commit. Milestones 4–9 remain planned.
 The [architecture proposal](ARCHITECTURE_v0.4.0.md) records provisional choices and unresolved decisions. Authorizing this
 plan does not authorize packages, migrations, hosting, or implementation of later milestones.
 
@@ -303,6 +303,8 @@ at `0b233f6`; the dated results above remain its original validation evidence. T
 
 #### Milestone 3: API error contracts and operational logging
 
+Status: locally implementation-complete through Checkpoint 3D; final review/commit pending. v0.4.0 remains in development.
+
 Scope: review stable error codes/correlation and a compatible Problem Details transition; add consistent operation
 outcomes, durations, and redaction through the existing logging framework. Keep known inventory conflicts and database
 outages distinct. Durable audit records remain Milestone 6.
@@ -335,8 +337,18 @@ inventory, URLs/headers, SQL, and exception details. Events distinguish confirme
 browser receipt or Shopify import. Local validation on 2026-10-29 against `92301c8` plus uncommitted changes passed 205
 backend tests, 67 client tests, 32 browser tests, backend/frontend builds, lint, application/E2E types, whitespace, and owned
 resource cleanup. No new CI result is claimed. See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3c) for the exact
-catalogue, filters, and remaining retention/access/collection/monitoring decisions. Review and commit are pending.
-Operational logs do not complete the later audit trail; frontend correlation presentation remains 3D.
+catalogue, filters, and remaining retention/access/collection/monitoring decisions. Checkpoint 3C was subsequently
+committed at `90382d1`; its dated results above remain historical evidence. Operational logs do not complete the later audit trail.
+
+Checkpoint 3D recognizes all 18 current status/code pairs using reviewed client messages, preserves legacy error handling,
+and validates correlation IDs independently. Invalid/mismatched metadata never authorizes raw text or a misleading
+reference. A shared accessible error notice presents the full selectable request ID only for applicable failures; normal
+success and export-blocking warnings remain distinct. Existing recovery and invalidation are unchanged. Final local
+validation on 2026-10-29 against `90382d1` plus uncommitted changes passed 205 backend tests, 154 client tests, 32 browser
+tests (186 combined Playwright), both builds, lint, application/E2E types, whitespace, and owned-resource cleanup.
+See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3d) for pairs, reference agreement rules, evidence, and limits.
+All Milestone 3 checkpoints are locally implemented/verified; review and commit of 3D remain pending. No new CI result,
+v0.4.0 release, authentication implementation, or later milestone is claimed. Operational ownership decisions remain open.
 
 #### Milestone 4: Authentication, sessions, and CSRF
 

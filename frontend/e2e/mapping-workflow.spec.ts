@@ -132,7 +132,12 @@ test('successful mapping creation clears old approvals while a failed creation p
     // A real duplicate POST returns 409. Failure must not invalidate the valid result.
     const duplicate = await submitMapping(page, inventory.supplierA, inventory.shopifySku);
     expect(duplicate.status()).toBe(409);
-    expect(await duplicate.json()).toMatchObject({error: 'This Lightspeed part number is already mapped.'});
+    const duplicateBody = await duplicate.json();
+    expect(duplicateBody).toMatchObject({error: 'This Lightspeed part number is already mapped.'});
+    const reference = duplicate.headers()['x-correlation-id'];
+    expect(reference).toMatch(/^[a-f0-9]{32}$/);
+    expect(duplicateBody.correlationId).toBe(reference);
+    await expect(page.getByRole('textbox', {name: 'Error reference', exact: true})).toHaveValue(reference);
     await expect(page.getByRole('alert')).toHaveText('This Lightspeed part number is already mapped.');
     await navigate(page, 'Reconciliation');
     await expect(page.getByRole('heading', {name: 'Reconciliation Results', exact: true})).toBeVisible();

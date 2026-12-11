@@ -3,17 +3,23 @@ export type ApiErrorKind = "http" | "network" | "invalid-response";
 export class ApiError extends Error {
     readonly status: number;
     readonly kind: ApiErrorKind;
+    readonly code?: string;
+    readonly correlationId?: string;
 
     constructor(
         status: number,
         message: string,
         kind: ApiErrorKind = status === 0 ? "network" : "http",
+        metadata: {code?: unknown; correlationId?: unknown} = {},
     ) {
         super(message);
 
         this.name = "ApiError";
         this.status = status;
         this.kind = kind;
+        this.code = kind === "http" && supportedCode(status, metadata.code) ? metadata.code : undefined;
+        this.correlationId = kind !== "network" && status > 0 && validCorrelationId(metadata.correlationId)
+            ? metadata.correlationId : undefined;
     }
 }
 
@@ -60,6 +66,77 @@ function supportedMessage(status: number, body: unknown): string | undefined {
     }
 }
 
+// A code selects reviewed client text; it never makes arbitrary server text displayable.
+const codeMessages: Readonly<Record<number, Readonly<Record<string, string>>>> = {
+    400: {
+        request_invalid: "The request could not be accepted. Check the input and try again.",
+        csv_empty: "Both CSV files must contain data.",
+        csv_too_large: "Each CSV file must be 10 MB or smaller.",
+        csv_file_type_invalid: "Only CSV files are supported.",
+        csv_invalid: "The uploaded CSV files contain invalid CSV data or headers.",
+        inventory_data_invalid: "The inventory input is invalid. Check the CSV fields and try again.",
+        reconciliation_conflict: "Inventory reconciliation failed due to conflicting data.",
+        mapping_identifiers_required: "Both Lightspeed part number and Shopify SKU are required.",
+        mapping_identifier_too_long: "SKU identifiers cannot exceed 255 characters.",
+    },
+    404: {
+        route_not_found: "The requested API resource could not be found.",
+        mapping_not_found: "SKU mapping not found.",
+        reconciliation_run_not_found: "Reconciliation run not found.",
+    },
+    405: {method_not_allowed: "This request method is not supported."},
+    409: {mapping_conflict: "A conflicting SKU mapping already exists."},
+    413: {request_too_large: "The request exceeds the supported size limit. Use smaller input files and try again."},
+    415: {unsupported_media_type: "The request content type is not supported. Check the input format and try again."},
+    500: {internal_error: "An unexpected application error occurred. Try again; if the problem continues, contact the application maintainer."},
+    503: {database_unavailable: "DealerSync is unavailable. Check that the API and local database are running, then try again."},
+};
+
+function supportedCode(status: number, code: unknown): code is string {
+    return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code) &&
+        Object.hasOwn(codeMessages, status) && Object.hasOwn(codeMessages[status], code);
+}
+
+function validCorrelationId(value: unknown): value is string {
+    return typeof value === "string" && value.length === 32 && /^[a-f0-9]{32}$/.test(value);
+}
+
+function envelope(body: unknown): body is Record<string, unknown> & {error: string} {
+    if (body === null || typeof body !== "object" || Array.isArray(body) ||
+        !Object.hasOwn(body, "error") || !("error" in body)) return false;
+    return typeof body.error === "string" && body.error.length > 0 && body.error.length <= 2048;
+}
+
+function correlationId(response: Response, body?: unknown): string | undefined {
+    const header = response.headers.get("X-Correlation-ID");
+    const hasBodyId = body !== null && typeof body === "object" && Object.hasOwn(body, "correlationId");
+    const bodyId = hasBodyId && envelope(body) ? body.correlationId : undefined;
+    // An explicitly invalid source or disagreement suppresses the reference, even if the other source is valid.
+    if ((header !== null && !validCorrelationId(header)) || (hasBodyId && !validCorrelationId(bodyId))) return;
+    if (validCorrelationId(header) && validCorrelationId(bodyId) && header !== bodyId) return;
+    return validCorrelationId(header) ? header : validCorrelationId(bodyId) ? bodyId : undefined;
+}
+
+function codedMessage(status: number, code: string, body: unknown): string {
+    const reviewed = supportedMessage(status, body);
+    if (code === "mapping_conflict" && reviewed) return reviewed;
+    if (code === "inventory_data_invalid" && reviewed && (
+        reviewed.startsWith("Invalid quantity for ") || reviewed.startsWith("A Shopify SKU is required at CSV row ") ||
+        reviewed === "Duplicate Shopify CSV headers are ambiguous." ||
+        reviewed === "Shopify CSV contains conflicting option column aliases. Keep only one header for each field.")) return reviewed;
+    return codeMessages[status][code];
+}
+
+export interface ApiErrorDisplay {
+    message: string;
+    correlationId?: string;
+}
+
+export function getApiErrorDisplay(error: unknown, fallback: string): ApiErrorDisplay {
+    return {message: getApiErrorMessage(error, fallback),
+        correlationId: error instanceof ApiError && validCorrelationId(error.correlationId) ? error.correlationId : undefined};
+}
+
 function httpMessage(status: number): string {
     switch (status) {
         case 400: return "The request could not be accepted. Check the input and try again.";
@@ -67,6 +144,8 @@ function httpMessage(status: number): string {
         case 403: return "You do not have permission to complete this request.";
         case 404: return "The requested record could not be found. Refresh and try again.";
         case 409: return "The request conflicts with existing data. Refresh and review the input.";
+        case 413: return codeMessages[413].request_too_large;
+        case 415: return codeMessages[415].unsupported_media_type;
         case 503: return "DealerSync is unavailable. Check that the API and local database are running, then try again.";
         default: return `Request failed (${status}). Try again; if the problem continues, contact the application maintainer.`;
     }
@@ -99,18 +178,23 @@ export async function requestJson<T>(path: string, options: RequestInit = {}): P
 
     if (!response.ok) {
         let message = httpMessage(response.status);
-        // Never interpret server/authentication failure bodies as displayable text.
-        if ([400, 404, 409].includes(response.status) &&
-            /^application\/(?:[\w.-]+\+)?json(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? "")) {
-            try {
-                const body: unknown = await response.json();
-                message = supportedMessage(response.status, body) ?? message;
-            } catch (error) {
-                preserveCancellation(error, signal);
-            }
+        let body: unknown;
+        if (/^application\/(?:[\w.-]+\+)?json(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? "")) {
+            try { body = await response.json(); }
+            catch (error) { preserveCancellation(error, signal); }
+        }
+        let code: string | undefined;
+        if (envelope(body)) {
+            if (Object.hasOwn(body, "code")) {
+                if (supportedCode(response.status, body.code)) {
+                    code = body.code;
+                    message = codedMessage(response.status, code, body);
+                }
+                // A present but unsupported code must not downgrade into legacy message recognition.
+            } else message = supportedMessage(response.status, body) ?? message;
         }
         signal?.throwIfAborted();
-        throw new ApiError(response.status, message, "http");
+        throw new ApiError(response.status, message, "http", {code, correlationId: correlationId(response, body)});
     }
 
     try {
@@ -119,6 +203,6 @@ export async function requestJson<T>(path: string, options: RequestInit = {}): P
         return body as T;
     } catch (error) {
         preserveCancellation(error, signal);
-        throw new ApiError(response.status, "DealerSync returned an invalid response. Try again; if the problem continues, contact the application maintainer.", "invalid-response");
+        throw new ApiError(response.status, "DealerSync returned an invalid response. Try again; if the problem continues, contact the application maintainer.", "invalid-response", {correlationId: correlationId(response)});
     }
 }

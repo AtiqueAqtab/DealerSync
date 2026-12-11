@@ -2,8 +2,94 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 67 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
+
+## v0.4.0 Milestone 3 Checkpoint 3D
+
+Milestone 3 is locally implementation-complete through Checkpoint 3D, pending review and commit of these changes.
+This does not release v0.4.0 or approve later milestones. The API contract and backend code are unchanged in 3D.
+
+`ApiError` retains its status/kind and existing constructor arguments, with optional validated `code` and `correlationId`.
+Its fourth constructor argument accepts metadata; unrecognized codes or invalid IDs are omitted. `requestJson` reads
+metadata separately from message selection, including for server errors. Network failures keep status 0 and no reference.
+A failed JSON parse keeps `invalid-response` and can retain a valid response-header reference. Successful parsed results
+do not create an error reference or add metadata to their response DTOs.
+
+### Supported status/code combinations
+
+| HTTP | Recognized codes |
+| --- | --- |
+| 400 | `request_invalid`, `csv_empty`, `csv_too_large`, `csv_file_type_invalid`, `csv_invalid`, `inventory_data_invalid`, `reconciliation_conflict`, `mapping_identifiers_required`, `mapping_identifier_too_long` |
+| 404 | `route_not_found`, `mapping_not_found`, `reconciliation_run_not_found` |
+| 405 | `method_not_allowed` |
+| 409 | `mapping_conflict` |
+| 413 | `request_too_large` |
+| 415 | `unsupported_media_type` |
+| 500 | `internal_error` |
+| 503 | `database_unavailable` |
+
+Codes must match the lowercase code format (letter first, then letters/digits/underscores, at most 64 characters) and
+appear in this exact status/code allowlist before reaching components. The actual HTTP status is authoritative, not a
+body field. Known pairs choose reviewed client text. Inventory validation can retain recognized field/row details, and
+mapping conflicts retain either reviewed conflict message; arbitrary server text is never accepted because a code is known.
+Unknown, malformed, or mismatched codes use the HTTP fallback and cannot downgrade into legacy message recognition.
+When `code` is absent, the existing allowlisted `{error: string}` reader remains available. JSON arrays, missing/non-string/
+empty/oversized `error` fields, malformed JSON, and HTML use safe fallbacks. HTTP 401/403 still have safe status messages;
+there are no authentication codes, login redirects, or authorization changes in this checkpoint.
+
+### References and React presentation
+
+References must be exactly 32 lowercase hexadecimal characters, matching the server's current format. Either a valid
+`X-Correlation-ID` header or a valid ID in a well-formed JSON error envelope can supply the reference. If both are present,
+they must agree exactly. An explicitly invalid source or disagreement suppresses the reference even if the other source
+is valid. A malformed object containing a body ID is not trusted. With no usable body ID, a valid header can identify an
+HTML/malformed-body failure. Code recognition and reference validation are independent: an unknown code still receives
+generic text, while a valid non-conflicting reference can help find its request in logs.
+
+`getApiErrorDisplay` builds a safe message/reference view model; the original string helper remains compatible.
+`ApiErrorNotice` is shared by mapping loading/refresh, creation/verification, dashboard history, and reconciliation.
+Its message remains an alert. A separately labeled read-only Error reference field selects the full ID on focus so staff
+can copy it using normal browser commands. There is no clipboard API, copy permission, truncation, or automatic clipboard
+write. Browser tests verify the exact value, read-only state, and full selection; they do not inspect the system clipboard.
+References disappear on recovery. Local validation strings and successful HTTP 200 export-blocking warnings retain their
+existing behavior. Successful parsed requests do not display their header IDs. A 200 response that fails JSON parsing is
+a client failure and may show its valid header reference.
+
+Loading, form values, manual retries, navigation, abort guards, and the reconciliation provider's invalidation are unchanged.
+Tests reuse the real duplicate-mapping workflow to check server header/body/UI agreement while retaining the prior approved
+result. Successful mapping changes still clear results. Malformed reconciliation responses clear approved downloads;
+only a fresh successful reconciliation restores them. Cancellation remains silent.
+
+### Final local validation
+
+`api-metadata.spec.ts` adds 87 client-level cases covering all 18 backend codes and wrong-status combinations, legacy
+messages, malformed/unknown metadata, reference sources/conflicts/formats (including a trailing newline), safe row details,
+header-only failures, constructor compatibility, and cancellation during server-body parsing. The existing 67 client tests
+also pass. Browser recovery tests were extended rather than duplicating workflows: coded 503/reference selection and real
+refresh, invalid/mismatched references on 401/403, malformed-success parsing/recovery, and a real 409 reference.
+
+Local results on 2026-10-29 used `90382d1` plus the uncommitted Checkpoint 3D changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Complete backend suite | 205 passed |
+| Frontend production build / application TypeScript | Passed |
+| ESLint / E2E TypeScript | Passed |
+| Client-level tests | 154 passed |
+| Browser acceptance tests | 32 passed |
+| Complete isolated Playwright run | 186 passed |
+| Whitespace, documentation checks, owned container/process cleanup | Passed |
+
+Final local checks passed; no new CI result is claimed. Test data and
+PostgreSQL remain disposable/synthetic; no dependencies, migrations, private inventory, or Shopify operations were added.
+
+The correlation format is a validation rule, not proof of authenticity or an access credential. HTTPS/same-origin trust
+and server-generated IDs remain part of the deployment design. Full runtime validation of successful DTO shapes is still
+outside this helper; a syntactically valid success response is not a schema guarantee. Session expiry and global identity
+invalidation remain later authentication work. Already-downloaded files cannot be revoked. Retention/access/collection/
+monitoring decisions from 3C remain open, and operational logs do not replace the later durable audit trail.
 
 ## v0.4.0 Milestone 3 Checkpoint 3C
 

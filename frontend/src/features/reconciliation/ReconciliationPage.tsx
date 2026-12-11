@@ -1,4 +1,5 @@
-import {getApiErrorMessage} from "../../api/client";
+import ApiErrorNotice from "../../components/ApiErrorNotice";
+import {getApiErrorDisplay, type ApiErrorDisplay} from "../../api/client";
 import {useEffect, useRef, useState} from "react";
 import {useReconciliation} from "../../hooks/useReconciliation";
 import {FileSpreadsheet, Upload} from "lucide-react";
@@ -11,7 +12,7 @@ import ReconciliationResultsTable from "./ReconciliationResultsTable";
 export default function ReconciliationPage() {
     const [lightspeedFile, setLightspeedFile] = useState<File | null>(null);
     const [shopifyFile, setShopifyFile] = useState<File | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | ApiErrorDisplay | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const {result, setResult, getResultVersion} = useReconciliation();
@@ -92,7 +93,7 @@ export default function ReconciliationPage() {
             if (err instanceof Error && err.name === "AbortError") return;
             if (controller.signal.aborted) return;
             setError(
-                getApiErrorMessage(err, "Unable to reconcile inventory. Try again.")
+                getApiErrorDisplay(err, "Unable to reconcile inventory. Try again.")
             );
         } finally {
             if (!controller.signal.aborted) setIsSubmitting(false);
@@ -218,12 +219,7 @@ export default function ReconciliationPage() {
             </div>
 
             {error && (
-                <p
-                    role="alert"
-                    className="text-sm text-red-600 dark:text-red-400"
-                >
-                    {error}
-                </p>
+                <ApiErrorNotice error={error}/>
             )}
 
             <div className="flex justify-end">
