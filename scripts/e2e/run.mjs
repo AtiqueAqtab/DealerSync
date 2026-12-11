@@ -192,7 +192,7 @@ try {
     console.log('[e2e] Building the API and applying existing migrations to the verified test database.');
     await run('dotnet', ['build', 'backend/DealerSync.Api', '--verbosity', 'quiet'], {env: apiEnvironment});
     await run('dotnet', [
-        'ef', 'database', 'update', '--no-build',
+        'ef', 'database', 'update', '--no-build', '--context', 'DealerSyncDbContext',
         '--project', 'backend/DealerSync.Infrastructure',
         '--startup-project', 'backend/DealerSync.Api', '--connection', connection,
     ], {env: apiEnvironment});

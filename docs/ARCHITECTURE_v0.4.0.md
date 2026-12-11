@@ -1,7 +1,7 @@
 # v0.4.0 architecture proposal
 
-Status: proposed for review, 2026-10-27. Only Milestone 1 documentation work is authorized. The choices below are
-provisional, including the supplied role restrictions; they are not implemented or accepted architecture decisions.
+Status: Checkpoint 4A approved the local Identity design described below. Checkpoint 4B.1 adds persistence.
+Staff access and the business policies in this proposal still require review.
 See the [nine delivery milestones](ROADMAP.md#v040--reliability-security-and-workflow-improvements) for sequencing.
 
 ## Scope and boundaries
@@ -17,17 +17,20 @@ blocking. A staff role cannot override these safeguards. The published v0.3.0 ta
 
 ## Identity, sessions, and CSRF
 
-Propose ASP.NET Core Identity with PostgreSQL unless an existing organizational identity provider is selected first.
-Local Identity offers controlled provisioning without an external service, but makes password recovery, lockout, MFA,
-and offboarding local responsibilities. An organizational OIDC provider can centralize those tasks, with availability
-and configuration dependencies. Choose one initial path; review any packages and schema changes before implementation.
+DealerSync uses local ASP.NET Core Identity with PostgreSQL. Staff accounts use usernames and need neither a
+Google Workspace account nor a personal email address. Provisioning will be administrator-controlled, with no public
+registration. Google SSO is deferred.
 
-Use a same-origin HTTPS browser application. ASP.NET handles authentication and issues a Secure, HttpOnly, host-only
-session cookie; avoid browser storage of authentication tokens. With OIDC, authentication stays in the backend and the
-browser still uses a cookie session. Define session duration, idle/absolute expiry, and revocation timing explicitly.
-Account disablement or permission changes must invalidate access within the agreed interval; stale cookie role claims
-are not sufficient. Protect persisted Data Protection keys, plan rotation/recovery, and decide which restarts or restores
-should force fresh login. No public self-registration or committed/default administrative password is proposed.
+Checkpoint 4B.1 adds `DealerSyncIdentityDbContext` in Infrastructure. It uses the existing database, with standard
+`AspNet*` tables under the `identity` schema and a separate `identity.__EFMigrationsHistory`. User and role IDs are
+UUIDs. A username can change without changing the user ID that future audit records can reference. Identity's built-in
+username normalization and unique index enforce case-insensitive username uniqueness. Identity also owns password
+hashing and role membership storage. The domain context and its migration history retain ownership of inventory data.
+
+Later checkpoints will use Secure, HttpOnly, host-only cookies on a same-origin HTTPS application and server-side
+revocable sessions. The approved defaults are a configurable 30-minute idle limit and an eight-hour absolute limit.
+Data Protection key storage, rotation, and restore procedures still need review. Account recovery will be
+administrator-assisted. Privileged staff must enroll in MFA before pilot access.
 
 Require authentication by default with explicit exceptions for sign-in/bootstrap needs and minimal liveness. Return API
 401/403 responses, not successful HTML login pages. React may guide navigation, but server policies govern access.
@@ -102,18 +105,17 @@ Extend existing CI; any deployment promotion needs a reviewed target and separat
 
 | Decision | Status / required review |
 | --- | --- |
-| Local Identity vs organizational IdP | Provisional local Identity; confirm staff provider, network/offline needs, MFA and recovery owner |
+| Identity provider | Local ASP.NET Core Identity approved. Google SSO deferred. |
 | Operator/Supervisor/Administrator capabilities | Provisional; approve inheritance, provisioning, disablement and least-privilege administration |
 | Supervisor-only exports and no self-verification | Provisional supplied constraints; resolve staffing, unknown legacy creators, and exception/recovery process without a hidden bypass |
-| Session lifetime/revocation and CSRF contract | Unresolved; approve timing, token delivery, key persistence and restore/logout behavior |
+| Sessions and CSRF | Configurable idle and absolute limits, server-side revocation, and ASP.NET Core antiforgery are approved directions. Review token delivery, key persistence, and restore/logout behavior. |
 | Run visibility and export source binding | Unresolved; decide shared vs private runs and who can review another operator's input |
 | Re-upload vs temporary snapshots | Unresolved; review both options above before implementing issuance or storage |
-| Identity/provenance/audit/revision schema | Unresolved; review migration, legacy rows, retention, access and transaction behavior |
+| Schema | Separate Identity context, schema, and history approved. Actor attribution, audit, mapping revisions, legacy data treatment, and retention remain open. |
 | Pilot topology and operational owners | Provisional single dealership/no public exposure; exact private target, TLS, backups and deployment approvals unresolved |
 | Performance budgets | Unresolved; agree product/supplier/mapping counts, concurrency, latency and memory limits before a performance gate |
 
-Milestones 4–7 require the relevant decisions to be approved before their implementation. The next proposed coding task
-is Milestone 2's shared frontend error handling; it does not require identity packages or a database migration.
+Milestones 4–7 require the relevant decisions to be approved before their implementation. Account provisioning and bootstrap are separate from the 4B.1 persistence work.
 
 References: [Identity for browser APIs](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/identity-api-authorization?view=aspnetcore-10.0),
 [antiforgery](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0),

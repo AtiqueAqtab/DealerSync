@@ -6,6 +6,7 @@ using DealerSync.Core.Services;
 using DealerSync.Infrastructure.Importers;
 using DealerSync.Infrastructure.Exporters;
 using DealerSync.Infrastructure.Persistence;
+using DealerSync.Infrastructure.Persistence.Identity;
 using DealerSync.Infrastructure.Persistence.Repositories;
 using DealerSync.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddDbContext<DealerSyncDbContext>(options =>
     options.UseNpgsql(connectionString));
+builder.Services.AddDealerSyncIdentityPersistence(connectionString);
 
 // OpenAPI documentation
 builder.Services.AddOpenApi();

@@ -347,10 +347,21 @@ success and export-blocking warnings remain distinct. Existing recovery and inva
 validation on 2026-10-29 against `90382d1` plus uncommitted changes passed 205 backend tests, 154 client tests, 32 browser
 tests (186 combined Playwright), both builds, lint, application/E2E types, whitespace, and owned-resource cleanup.
 See [TESTING.md](TESTING.md#v040-milestone-3-checkpoint-3d) for pairs, reference agreement rules, evidence, and limits.
-All Milestone 3 checkpoints are locally implemented/verified; review and commit of 3D remain pending. No new CI result,
-v0.4.0 release, authentication implementation, or later milestone is claimed. Operational ownership decisions remain open.
+Milestone 3 is committed through `95a9674`. The recorded local results above are historical. Operational
+ownership decisions remain open.
 
 #### Milestone 4: Authentication, sessions, and CSRF
+
+4A selected local ASP.NET Core Identity so staff can sign in with a username without an email account. Google SSO is
+deferred. 4B.1 adds a separate Identity context, schema, and migration history. Administrator-controlled provisioning
+without public registration is approved for later work. The approved session design uses same-origin HTTPS, Secure
+and HttpOnly cookies, server-side revocation, configurable 30-minute idle and eight-hour absolute limits, and ASP.NET
+Core antiforgery. Administrator-assisted recovery and privileged-account MFA are required before staff pilot access.
+Role inheritance, self-verification, export permissions, actor attribution, and shared run visibility remain open.
+
+See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and
+[4B.1 migration verification](TESTING.md#v040-milestone-4-checkpoint-4b1). The application still runs as an
+isolated development build. The persistence checkpoint does not authenticate requests.
 
 Scope: implement the reviewed identity source, restricted provisioning, sign-in/out/session status, secure cookies,
 expiry/revocation, and request-token protection for JSON and multipart mutations. Require authentication by default.

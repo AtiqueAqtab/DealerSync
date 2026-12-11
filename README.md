@@ -563,6 +563,25 @@ curl --fail --silent --output /dev/null http://127.0.0.1:5233/api/sku-mappings
 `/api/health` is liveness only: it can return 200 while PostgreSQL is unavailable. Its legacy version field is not a
 release-readiness signal. Development additionally exposes OpenAPI; Testing does not load development user secrets.
 
+For the v0.4.0 development branch with Checkpoint 4B.1, select each context explicitly. Use these commands only with
+a reviewed, disposable local development database. Run from the repository root after restoring the branch's EF
+tool (`10.0.16`) and configuring its connection as above:
+
+```bash
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
+dotnet ef database update --context DealerSyncDbContext \
+  --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
+dotnet ef database update --context DealerSyncIdentityDbContext \
+  --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+```
+
+The tagged v0.3.0 instructions above still use its original tool and single context. On the development branch,
+the domain history stays in `public` and Identity records migrations in `identity.__EFMigrationsHistory`.
+The initial Identity migration creates empty tables. Keep this build on loopback and use synthetic data.
+See [4B.1 migration verification](docs/TESTING.md#v040-milestone-4-checkpoint-4b1) for upgrade and recovery details.
+
 ### Start the frontend and try synthetic inventory
 
 In a second terminal at the repository root:

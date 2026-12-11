@@ -5,10 +5,59 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Milestone 4 Checkpoint 4B.1
+
+`IdentityMigrationTests` applies the generated migration to two disposable PostgreSQL 17 databases, one empty
+and one populated using the full domain migration chain. The populated case compares mapping IDs, timestamps,
+verification flags, and reconciliation summaries across the migration. It checks case-insensitive Lightspeed
+uniqueness and confirms that two suppliers can still share a Shopify SKU. Both cases check separate migration
+histories, repeat the Identity migration, and verify that it seeds no accounts or roles.
+
+The tests use the same Identity registration as the API. They create a synthetic user without email and verify
+the password and role membership in a fresh service scope. They also verify that the user manager rejects a
+case-variant username and that the database rejects the same normalized username if manager validation is bypassed.
+The existing populated v0.2 domain upgrade test remains part of the suite.
+
+`Microsoft.AspNetCore.Identity.EntityFrameworkCore`, EF Core, EF Design, and the branch's EF CLI use `10.0.16`.
+The PostgreSQL provider stays on Npgsql EF Core `10.0.0`. Identity `10.0.16` is the patched version for
+[Microsoft's Identity advisory](https://github.com/dotnet/aspnetcore/security/advisories/GHSA-47j5-f64q-w7xc)
+and requires EF Core Relational `10.0.16` or later. The checkpoint does not enable passkeys or any other sign-in flow.
+
+From the repository root, generate SQL for review with a synthetic, unreachable connection. This does not execute
+the migration.
+
+```bash
+dotnet tool restore
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+dotnet ef migrations script --no-build --context DealerSyncIdentityDbContext \
+  --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+dotnet test --no-build --filter 'FullyQualifiedName~IdentityMigrationTests|FullyQualifiedName~MigrationUpgradeTests'
+```
+
+The SQL creates the `identity` schema, seven standard `AspNet*` tables, their constraints and indexes, and the
+independent history table. The only inserted row records the migration. See the [development migration commands](../README.md#apply-migrations-and-start-the-api).
+The browser runner selects the domain context explicitly. Its workflows do not use the Identity tables.
+
+Before any future deployment to a populated database, verify a backup by restoring it to a separate database,
+then review and apply the two migration targets explicitly. Keep both schemas and both histories in backups.
+Prefer leaving the additive Identity schema in place if a compatible application rollback is approved. The Identity
+down migration drops its tables and would destroy any account data they hold. Do not run it to troubleshoot a
+startup error. Check runtime patches separately before enabling authentication or staff access.
+
+Local 4B.1 validation passed: 207 backend tests, including both Identity migration cases and the existing
+populated v0.2 upgrade test. Neither context reported pending model changes. Frontend production build, application
+and E2E TypeScript, and ESLint passed with Node `24.22.1` and npm `11.19.1`. Playwright passed 154 API client tests
+and 32 browser acceptance tests. Whitespace and cleanup checks passed for this run's containers and processes.
+These are local results.
+
+4B.1 leaves the application loopback-only for isolated development. Login, sessions, provisioning, recovery, CSRF,
+MFA, and business authorization remain later work.
+
 ## v0.4.0 Milestone 3 Checkpoint 3D
 
-Milestone 3 is locally implementation-complete through Checkpoint 3D, pending review and commit of these changes.
-This does not release v0.4.0 or approve later milestones. The API contract and backend code are unchanged in 3D.
+Milestone 3 is committed through Checkpoint 3D at `95a9674`. The API contract and backend code were unchanged in 3D.
 
 `ApiError` retains its status/kind and existing constructor arguments, with optional validated `code` and `correlationId`.
 Its fourth constructor argument accepts metadata; unrecognized codes or invalid IDs are omitted. `requestJson` reads
@@ -524,7 +573,7 @@ Assertions check the backend summary and per-product contract, rendered quantiti
 ## Requirements
 
 - macOS or Linux, with Node `24.22.1` from `.node-version` (bundled npm `11.19.1`).
-- .NET SDK `10.0.401` (same-feature-band patches allowed by `global.json`). Run `dotnet tool restore` at the root for EF CLI `10.0.12`, then confirm `dotnet ef --version`.
+- .NET SDK `10.0.401` (same-feature-band patches allowed by `global.json`). Run `dotnet tool restore` at the root for the checked-out branch, then confirm `dotnet ef --version`. Checkpoint 4B.1 uses `10.0.16`; the v0.3.0 tag uses `10.0.12`.
 - A running Docker daemon. The first run may download `postgres:17`.
 - Frontend dependencies and Playwright's Chromium browser.
 
