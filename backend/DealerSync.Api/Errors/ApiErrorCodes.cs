@@ -2,6 +2,10 @@ namespace DealerSync.Api.Errors;
 
 public static class ApiErrorCodes
 {
+    public const string AuthenticationRequired = "authentication_required";
+    public const string AccessDenied = "access_denied";
+    public const string CsrfInvalid = "csrf_invalid";
+    public const string HttpsRequired = "https_required";
     public const string InternalError = "internal_error";
     public const string RequestInvalid = "request_invalid";
     public const string UnsupportedMediaType = "unsupported_media_type";

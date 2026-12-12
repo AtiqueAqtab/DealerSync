@@ -1,7 +1,8 @@
 # v0.4.0 architecture proposal
 
 Status: Checkpoint 4A approved the local Identity design described below. Checkpoints 4B.1 and 4B.2 add persistence and host-local administrator bootstrap. Checkpoint 4B.3 establishes the .NET runtime baseline.
-Staff access and the business policies in this proposal still require review.
+Checkpoint 4C.1 adds the HTTPS, cookie authentication, and antiforgery boundary. Staff access still requires
+server-side sessions, sign-in, business authorization, and integrated security validation.
 See the [nine delivery milestones](ROADMAP.md#v040--reliability-security-and-workflow-improvements) for sequencing.
 
 ## Scope and boundaries
@@ -28,7 +29,12 @@ username normalization and unique index enforce case-insensitive username unique
 hashing and role membership storage. The domain context and its migration history retain ownership of inventory data.
 
 Later checkpoints will use Secure, HttpOnly, host-only cookies on a same-origin HTTPS application and server-side
-revocable sessions. The approved defaults are a configurable 30-minute idle limit and an eight-hour absolute limit.
+revocable sessions. The server will default to 30 minutes of inactivity and 12 hours from session issuance.
+Both limits will be configurable. There are no working-hours restrictions or persistent remember-me sessions.
+Passive session checks do not extend inactivity. Simultaneous sessions are independently revocable. Logout
+revokes the current session. Account disablement and password recovery invalidate all sessions.
+The approved lockout policy is five failed login attempts per account and a 15-minute temporary lockout.
+The proposed request limits are 10 attempts per source per minute and 60 per minute globally, pending testing.
 Data Protection key storage, rotation, and restore procedures still need review. Account recovery will be
 administrator-assisted. Privileged staff must enroll in MFA before pilot access.
 
@@ -37,10 +43,16 @@ Require authentication by default with explicit exceptions for sign-in and minim
 Logout, expiry, and account changes must clear reconciliation state and abort/discard pending work in that browser.
 
 Cookie authentication requires CSRF protection for state-changing requests, including sign-in/sign-out, JSON mapping
-creation/verification, multipart reconciliation, and any export-issuance action. Review the upload endpoint's existing
-`DisableAntiforgery()` explicitly. Protect JSON actions as well as forms; SameSite, Host filtering, and CORS are not
-substitutes. Test valid, missing, and invalid request tokens through real browser sessions. Do not disable security for
-the entire Testing environment; seed synthetic accounts in disposable fixtures and keep explicit unauthenticated tests.
+creation/verification, multipart reconciliation, and any export-issuance action. 4C.1 removes the multipart
+opt-out. It issues a request token from `GET /api/auth/antiforgery` over HTTPS and requires `X-CSRF-Token`
+before binding any unsafe application request. The liveness endpoint stays anonymous and does not run cookie
+authentication. Development OpenAPI requires authentication.
+
+The cookie handler rejects all tickets until 4C.2 can validate server-side sessions. That checkpoint also binds
+antiforgery tokens to a session. Login, logout, token rotation, and abuse controls follow in 4C.3. The 30-minute
+and 12-hour policies describe the future session lifecycle. This checkpoint only sets the 12-hour ticket default.
+Recovery ownership, session retention, password blocklist maintenance, deployment configuration, and business
+authorization remain open.
 
 ### Administrator bootstrap and recovery
 

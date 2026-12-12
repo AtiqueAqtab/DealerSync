@@ -355,19 +355,25 @@ ownership decisions remain open.
 4A selected local ASP.NET Core Identity so staff can sign in with a username without an email account. Google SSO is
 deferred. 4B.1 adds a separate Identity context, schema, and migration history. Administrator-controlled provisioning
 without public registration is approved for later work. The approved session design uses same-origin HTTPS, Secure
-and HttpOnly cookies, server-side revocation, configurable 30-minute idle and eight-hour absolute limits, and ASP.NET
-Core antiforgery. Administrator-assisted recovery and privileged-account MFA are required before staff pilot access.
+and HttpOnly cookies, server-side revocation, configurable 30-minute idle and 12-hour absolute limits, and ASP.NET
+Core antiforgery. Absolute expiry starts at issuance. There are no working-hours rules or remember-me sessions.
+Passive checks do not renew inactivity. Logout revokes only the current session. Disablement and password recovery
+invalidate all sessions. The lockout policy is five failed attempts and 15 minutes per account. The proposed request
+limits are 10 attempts per source per minute and 60 per minute globally, pending testing. Administrator-assisted recovery and privileged-account MFA are required before staff pilot access.
 Role inheritance, self-verification, export permissions, actor attribution, and shared run visibility remain open.
 
 4B.2 adds the host-local first-administrator command and the Identity-only migration that records its completion.
 The [bootstrap checks](TESTING.md#v040-milestone-4-checkpoint-4b2) cover concurrent attempts, rollback, and safe
 terminal output. 4B.3 establishes SDK `10.0.405` and a minimum of `10.0.16` for both shared runtimes.
 See the [runtime verification and local results](TESTING.md#v040-checkpoint-4b3-runtime-security-baseline).
-Session and antiforgery work follows in 4C, React authentication in 4D, and integrated security validation in 4E.
+4C.1 adds default-deny cookie authentication and header-only CSRF checks over HTTPS. The application cannot
+accept session tickets yet. Server-side sessions follow in 4C.2, sign-in and abuse controls in 4C.3, and authenticated
+regression validation in 4C.4. See [4C.1 validation](TESTING.md#v040-checkpoint-4c1-authentication-and-csrf-foundation).
+React authentication follows in 4D and integrated security validation in 4E.
 
 See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and
 [4B.1 migration verification](TESTING.md#v040-milestone-4-checkpoint-4b1). The application still runs as an
-isolated development build. The persistence checkpoint does not authenticate requests.
+isolated development build. The HTTP browser setup predates the 4C.1 security boundary.
 
 Scope: implement the reviewed identity source, restricted provisioning, sign-in/out/session status, secure cookies,
 expiry/revocation, and request-token protection for JSON and multipart mutations. Require authentication by default.

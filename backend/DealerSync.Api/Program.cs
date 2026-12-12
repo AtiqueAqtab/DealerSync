@@ -3,6 +3,8 @@ using DealerSync.Api.Logging;
 using DealerSync.Api.Errors;
 using DealerSync.Api.Middleware;
 using DealerSync.Api.Endpoints;
+using DealerSync.Api.Security;
+using Microsoft.AspNetCore.Routing;
 using DealerSync.Core.Services;
 using DealerSync.Infrastructure.Importers;
 using DealerSync.Infrastructure.Exporters;
@@ -21,6 +23,7 @@ if (args is ["bootstrap-admin", ..])
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddJsonConsole();
 OperationalLogging.Configure(builder.Services);
+builder.Services.AddApiSecurity();
 
 // Configure PostgreSQL database
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -49,15 +52,37 @@ builder.Services.AddTransient<ShopifyInventoryCsvExporter>();
 var app = builder.Build();
 
 // Configure HTTP pipeline
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment()) app.MapOpenApi().RequireAuthorization();
+app.UseRouting();
 
 app.UseMiddleware<RequestCorrelationMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ApiExceptionMiddleware>();
-app.UseHttpsRedirection();
+// Keep liveness inside the logging/error boundary and outside cookie authentication.
+app.MapWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName
+    == HealthEndpoints.EndpointName, health =>
+    health.Run(context => context.GetEndpoint()!.RequestDelegate!(context)));
+
+app.Use(async (context, next) =>
+{
+    if (!context.Request.IsHttps)
+    {
+        await ApiErrors.Create(context, 400, ApiErrorCodes.HttpsRequired,
+            "Use HTTPS to access this API endpoint.").ExecuteAsync(context);
+        return;
+    }
+
+    context.Response.Headers.CacheControl = "no-store";
+    await next(context);
+});
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.UseMiddleware<ApiAntiforgeryMiddleware>();
 
 // Register API endpoints
 app.MapHealthEndpoints();
+app.MapAntiforgeryEndpoint();
 app.MapReconciliationEndpoints();
 app.MapSkuMappingEndpoints();
 

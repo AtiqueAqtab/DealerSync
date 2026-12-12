@@ -173,8 +173,7 @@ public static class ReconciliationEndpoints
                         "Inventory reconciliation failed due to conflicting data.");
                 }
             })
-            .WithName("ReconcileInventory")
-            .DisableAntiforgery();
+            .WithName("ReconcileInventory");
 
         /// Retrieve the 50 most recent reconciliation runs
         group.MapGet("/history",

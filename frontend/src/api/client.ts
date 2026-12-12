@@ -69,6 +69,8 @@ function supportedMessage(status: number, body: unknown): string | undefined {
 // A code selects reviewed client text; it never makes arbitrary server text displayable.
 const codeMessages: Readonly<Record<number, Readonly<Record<string, string>>>> = {
     400: {
+        csrf_invalid: "The request verification token is missing or invalid.",
+        https_required: "Use HTTPS to access this API endpoint.",
         request_invalid: "The request could not be accepted. Check the input and try again.",
         csv_empty: "Both CSV files must contain data.",
         csv_too_large: "Each CSV file must be 10 MB or smaller.",
@@ -79,6 +81,8 @@ const codeMessages: Readonly<Record<number, Readonly<Record<string, string>>>> =
         mapping_identifiers_required: "Both Lightspeed part number and Shopify SKU are required.",
         mapping_identifier_too_long: "SKU identifiers cannot exceed 255 characters.",
     },
+    401: {authentication_required: "Authentication is required to complete this request."},
+    403: {access_denied: "You do not have permission to complete this request."},
     404: {
         route_not_found: "The requested API resource could not be found.",
         mapping_not_found: "SKU mapping not found.",

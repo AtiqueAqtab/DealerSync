@@ -19,6 +19,7 @@ async function failure() {
     return error;
 }
 const pairs = [
+    [400, 'csrf_invalid'], [400, 'https_required'], [401, 'authentication_required'], [403, 'access_denied'],
     [400, 'request_invalid'], [400, 'csv_empty'], [400, 'csv_too_large'], [400, 'csv_file_type_invalid'],
     [400, 'csv_invalid'], [400, 'inventory_data_invalid'], [400, 'reconciliation_conflict'],
     [400, 'mapping_identifiers_required'], [400, 'mapping_identifier_too_long'],

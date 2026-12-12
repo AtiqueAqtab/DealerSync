@@ -19,7 +19,9 @@ public static class OperationalLogging
         "Microsoft.AspNetCore.Hosting.Diagnostics", "Microsoft.AspNetCore.Routing",
         "Microsoft.AspNetCore.Http.Result", "Microsoft.AspNetCore.Diagnostics",
         "Microsoft.AspNetCore.Server.Kestrel", "Microsoft.AspNetCore.HostFiltering",
-        "Microsoft.AspNetCore.HttpLogging", "Microsoft.Hosting.Lifetime",
+        "Microsoft.AspNetCore.Authentication", "Microsoft.AspNetCore.Authorization",
+        "Microsoft.AspNetCore.Antiforgery", "Microsoft.AspNetCore.DataProtection",
+        "Microsoft.AspNetCore.Identity", "Microsoft.AspNetCore.HttpLogging", "Microsoft.Hosting.Lifetime",
         "Microsoft.EntityFrameworkCore.Database.Command", "Microsoft.EntityFrameworkCore.Database.Connection",
         "Microsoft.EntityFrameworkCore.Update", "Microsoft.EntityFrameworkCore.Query",
         "Microsoft.EntityFrameworkCore.ChangeTracking", "Npgsql"
@@ -54,6 +56,7 @@ public static class OperationalLogging
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimEnd('/');
         return (context.Request.Method, route) switch
         {
+            ("GET", "/api/auth/antiforgery") => ("AntiforgeryToken", "/api/auth/antiforgery"),
             ("GET", "/api/health") => ("Health", "/api/health"),
             ("GET", "/api/reconciliation/status") => ("ReconciliationStatus", "/api/reconciliation/status"),
             ("POST", "/api/reconciliation") => ("Reconcile", "/api/reconciliation"),

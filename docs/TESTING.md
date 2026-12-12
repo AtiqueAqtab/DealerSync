@@ -5,6 +5,54 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Checkpoint 4C.1 authentication and CSRF foundation
+
+The API now requires HTTPS and authentication for business requests. The health endpoint responds without
+running cookie authentication, including when a session cookie is present. Over HTTPS, the antiforgery endpoint
+issues a cookie and request token without requiring sign-in. The application rejects all session tickets at this
+checkpoint. Positive authentication and antiforgery tests use ASP.NET Core TestServer, a test-only ticket
+validator and an ephemeral Data Protection provider.
+
+The new tests check route protection, the anonymous endpoint list, HTTPS enforcement, cookie attributes,
+structured errors, and log redaction. Invalid tokens block JSON, multipart, and empty-body PATCH requests before
+binding or writes. A valid form token without the header is rejected. Valid paired tokens reach the existing
+handlers in the test host. For the database failure case, the connection targets an unreachable loopback port.
+
+From the repository root, select the patched SDK and use synthetic configuration:
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+bash scripts/verify-runtime.sh
+dotnet test --no-build --filter FullyQualifiedName~ApiSecurityTests
+```
+
+Local results with SDK `10.0.405` and both shared runtimes at `10.0.16`:
+
+- The backend build and both EF pending-model checks passed. All 27 focused security tests passed.
+- The full backend run passed 160 of 246 tests. The 86 failures came from legacy HTTP API fixtures reaching
+  `https_required` before the handlers they were testing.
+- Frontend build, ESLint, and application and E2E TypeScript checks passed. All 162 client-only tests passed.
+- The isolated browser runner timed out polling reconciliation history over HTTP before Playwright started.
+  All 32 browser cases remain blocked by runner startup and the incomplete session lifecycle.
+- The runner removed its PostgreSQL container. Cleanup checks found no resources from the current runs.
+  An older stopped container was left in place.
+
+A disposable macOS ARM64 TLS probe used a one-day CA and a server certificate with loopback SANs.
+Node verified the connection when configured with that CA and rejected the chain with default trust.
+Chromium also rejected the untrusted chain with verification enabled. Trusting the chain inside an isolated
+Chromium test environment remains open on macOS and Ubuntu. No system trust settings were changed.
+
+Resolve Chromium trust early in 4C.4. Use a per-run CA, validate the API upstream with that CA in the Vite
+process, isolate Data Protection keys, and replace the history readiness poll with liveness and an independent
+test database check. Then apply both contexts in disposable databases, sign in via real endpoints in the test
+fixtures and attach paired CSRF headers to unsafe requests. Keep anonymous and missing-token tests explicit
+and retain the existing inventory and CSV assertions.
+
 ## v0.4.0 Checkpoint 4B.3 runtime security baseline
 
 CI installs the SDK from `global.json`. After building the API, it runs `bash scripts/verify-runtime.sh`
