@@ -23,6 +23,19 @@ namespace DealerSync.Infrastructure.Persistence.Identity.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DealerSync.Infrastructure.Persistence.Identity.AdministratorBootstrapMarker", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AdministratorBootstrap", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_AdministratorBootstrap_Singleton", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")

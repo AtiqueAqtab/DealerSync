@@ -582,6 +582,26 @@ the domain history stays in `public` and Identity records migrations in `identit
 The initial Identity migration creates empty tables. Keep this build on loopback and use synthetic data.
 See [4B.1 migration verification](docs/TESTING.md#v040-milestone-4-checkpoint-4b1) for upgrade and recovery details.
 
+### Create the first administrator on the v0.4.0 development branch
+
+On the application host, configure the connection to a disposable development database and apply both context
+migrations above. From the repository root, run:
+
+```bash
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
+dotnet run --project backend/DealerSync.Api --no-launch-profile -- bootstrap-admin local-admin
+```
+
+Use an interactive terminal. The command prompts twice and masks each password character. Use a named account
+and a strong passphrase between 15 and 256 UTF-16 code units. The username can contain 1–256 characters from
+Identity's default set: ASCII letters and digits, plus `-._@+`. Use a name that does not start with a hyphen. An email address is optional. Keep the password out of arguments,
+environment variables, and terminal recording.
+
+A successful run creates the account and assigns the `Administrator` role. Further attempts against the same
+database are rejected even if the account is later deleted or disabled. The command exits without serving HTTP
+or applying migrations. See [bootstrap checks and recovery limits](docs/TESTING.md#v040-milestone-4-checkpoint-4b2).
+This branch still serves an unauthenticated API for isolated development.
+
 ### Start the frontend and try synthetic inventory
 
 In a second terminal at the repository root:

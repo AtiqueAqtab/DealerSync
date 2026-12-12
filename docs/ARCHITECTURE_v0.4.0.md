@@ -1,6 +1,6 @@
 # v0.4.0 architecture proposal
 
-Status: Checkpoint 4A approved the local Identity design described below. Checkpoint 4B.1 adds persistence.
+Status: Checkpoint 4A approved the local Identity design described below. Checkpoints 4B.1 and 4B.2 add persistence and host-local administrator bootstrap.
 Staff access and the business policies in this proposal still require review.
 See the [nine delivery milestones](ROADMAP.md#v040--reliability-security-and-workflow-improvements) for sequencing.
 
@@ -32,7 +32,7 @@ revocable sessions. The approved defaults are a configurable 30-minute idle limi
 Data Protection key storage, rotation, and restore procedures still need review. Account recovery will be
 administrator-assisted. Privileged staff must enroll in MFA before pilot access.
 
-Require authentication by default with explicit exceptions for sign-in/bootstrap needs and minimal liveness. Return API
+Require authentication by default with explicit exceptions for sign-in and minimal liveness. Return API
 401/403 responses, not successful HTML login pages. React may guide navigation, but server policies govern access.
 Logout, expiry, and account changes must clear reconciliation state and abort/discard pending work in that browser.
 
@@ -41,6 +41,27 @@ creation/verification, multipart reconciliation, and any export-issuance action.
 `DisableAntiforgery()` explicitly. Protect JSON actions as well as forms; SameSite, Host filtering, and CORS are not
 substitutes. Test valid, missing, and invalid request tokens through real browser sessions. Do not disable security for
 the entire Testing environment; seed synthetic accounts in disposable fixtures and keep explicit unauthenticated tests.
+
+### Administrator bootstrap and recovery
+
+An authorized host operator runs the API executable in `bootstrap-admin` mode. It uses the existing Identity
+managers and password hasher. A transaction inserts a singleton row in `identity."AdministratorBootstrap"`,
+creates the user, and assigns the `Administrator` role. A second process waits on the singleton's unique key
+until the first transaction commits or rolls back. The marker has no account foreign key, so it survives account
+deletion. The role has no inventory permissions at this checkpoint.
+
+For a forgotten password, temporary lockout, or later loss of MFA recovery material, the proposed procedure is
+to verify the employee out of band, then have an authorized operator follow a reviewed recovery workflow.
+Temporary lockout can also expire normally once 4C introduces enforcement. For offboarding, disable the account
+and remove privileged assignments through the reviewed account lifecycle. Revoke sessions on recovery and
+offboarding once 4C provides that capability. Do not remove the bootstrap marker or rerun initial provisioning
+as a recovery step.
+
+Before implementing recovery commands, name the dealership owner and backup approver, decide how host access
+and sensitive recovery material are controlled, and review a procedure for loss of the last administrator.
+If restoring a backup, preserve both Identity migrations and the bootstrap marker and check for stale account state.
+A backup from before initialization has no marker. Keep the restored system isolated until an authorized operator
+reconciles its security state. Privileged MFA enrollment and an audited recovery workflow remain pilot requirements.
 
 ## Proposed authorization and provenance
 
@@ -115,7 +136,7 @@ Extend existing CI; any deployment promotion needs a reviewed target and separat
 | Pilot topology and operational owners | Provisional single dealership/no public exposure; exact private target, TLS, backups and deployment approvals unresolved |
 | Performance budgets | Unresolved; agree product/supplier/mapping counts, concurrency, latency and memory limits before a performance gate |
 
-Milestones 4–7 require the relevant decisions to be approved before their implementation. Account provisioning and bootstrap are separate from the 4B.1 persistence work.
+Milestones 4–7 require the relevant decisions to be approved before their implementation. General staff provisioning and recovery commands require separate review.
 
 References: [Identity for browser APIs](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/identity-api-authorization?view=aspnetcore-10.0),
 [antiforgery](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery?view=aspnetcore-10.0),

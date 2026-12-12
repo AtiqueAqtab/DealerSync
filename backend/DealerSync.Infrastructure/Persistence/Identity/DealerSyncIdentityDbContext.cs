@@ -14,5 +14,16 @@ public sealed class DealerSyncIdentityDbContext(
     {
         base.OnModelCreating(builder);
         builder.HasDefaultSchema(Schema);
+        builder.Entity<AdministratorBootstrapMarker>(marker =>
+        {
+            marker.ToTable("AdministratorBootstrap", table =>
+                table.HasCheckConstraint("CK_AdministratorBootstrap_Singleton", "\"Id\" = 1"));
+            marker.Property(x => x.Id).ValueGeneratedNever();
+        });
     }
+}
+
+internal sealed class AdministratorBootstrapMarker
+{
+    public int Id { get; set; }
 }

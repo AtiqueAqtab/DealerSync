@@ -1,3 +1,4 @@
+using DealerSync.Api.Commands;
 using DealerSync.Api.Logging;
 using DealerSync.Api.Errors;
 using DealerSync.Api.Middleware;
@@ -10,6 +11,12 @@ using DealerSync.Infrastructure.Persistence.Identity;
 using DealerSync.Infrastructure.Persistence.Repositories;
 using DealerSync.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
+
+if (args is ["bootstrap-admin", ..])
+{
+    Environment.ExitCode = await AdministratorBootstrapCommand.RunAsync(args);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddJsonConsole();

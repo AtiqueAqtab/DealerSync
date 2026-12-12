@@ -359,6 +359,11 @@ and HttpOnly cookies, server-side revocation, configurable 30-minute idle and ei
 Core antiforgery. Administrator-assisted recovery and privileged-account MFA are required before staff pilot access.
 Role inheritance, self-verification, export permissions, actor attribution, and shared run visibility remain open.
 
+4B.2 adds the host-local first-administrator command and the Identity-only migration that records its completion.
+The [bootstrap checks](TESTING.md#v040-milestone-4-checkpoint-4b2) cover concurrent attempts, rollback, and safe
+terminal output. Review the runtime patch before enabling authentication. Session and antiforgery work follows
+in 4C, React authentication in 4D, and integrated security validation in 4E.
+
 See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and
 [4B.1 migration verification](TESTING.md#v040-milestone-4-checkpoint-4b1). The application still runs as an
 isolated development build. The persistence checkpoint does not authenticate requests.

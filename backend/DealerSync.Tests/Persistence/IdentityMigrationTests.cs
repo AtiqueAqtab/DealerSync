@@ -58,15 +58,17 @@ public class IdentityMigrationTests
         var domainBefore = populated ? await ReadDomainAsync(domain) : null;
 
         await identity.Database.MigrateAsync();
-        var identityMigration = Assert.Single(await identity.Database.GetAppliedMigrationsAsync());
-        Assert.EndsWith("_InitialIdentity", identityMigration);
+        var identityHistory = (await identity.Database.GetAppliedMigrationsAsync()).ToArray();
+        Assert.Collection(identityHistory,
+            migration => Assert.EndsWith("_InitialIdentity", migration),
+            migration => Assert.EndsWith("_AdministratorBootstrap", migration));
         Assert.Empty(await identity.Database.GetPendingMigrationsAsync());
         Assert.Empty(await identity.Users.ToListAsync());
         Assert.Empty(await identity.Roles.ToListAsync());
         await AssertStoresAsync(services);
 
         await identity.Database.MigrateAsync();
-        Assert.Equal(identityMigration, Assert.Single(await identity.Database.GetAppliedMigrationsAsync()));
+        Assert.Equal(identityHistory, (await identity.Database.GetAppliedMigrationsAsync()).ToArray());
         Assert.Equal(domainHistory, (await domain.Database.GetAppliedMigrationsAsync()).ToArray());
         Assert.Equal(populated, await domain.Database.SqlQueryRaw<bool>(
             "SELECT to_regclass('public.\"SkuMappings\"') IS NOT NULL AS \"Value\"").SingleAsync());

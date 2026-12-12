@@ -5,6 +5,65 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Milestone 4 Checkpoint 4B.2
+
+Use the [bootstrap command](../README.md#create-the-first-administrator-on-the-v040-development-branch)
+only against an explicitly configured disposable database with both Identity migrations applied.
+Exit codes are `0` for creation, `1` for an operational failure, `2` for invalid input or missing terminal,
+and `3` for initialization already completed. The command has no log providers and reports fixed messages.
+Normal API startup does not run provisioning.
+
+Identity enforces a minimum password length of 15 without character-class rules. The command caps password
+input at 256 UTF-16 code units to bound terminal buffering and work before hashing. Use a generated password
+or a long passphrase and a password manager. Common-password screening is required in a later checkpoint.
+Failed-login lockout enforcement and sign-in throttling belong to 4C. Checkpoint 4B.2 does not authenticate requests.
+
+`AdministratorBootstrapTests` uses disposable PostgreSQL to check concurrent initialization, repeat attempts after
+account deletion, no seeding at normal API startup, password verification, role membership, and atomic rollback
+on user, role, and membership write failures. An Identity database at the previous migration is rejected without
+applying anything. Command tests check redirection, extra arguments, safe database failures, and suppression of
+exception details. A separate pseudo-terminal check ran the actual executable with synthetic credentials. It
+verified masked input at both prompts, exit on an unreachable loopback database, and absence of credential text
+or listener output. The successful account write was verified by the PostgreSQL integration suite.
+
+From the repository root, restore the repository tool and build with the test configuration below. The test suite
+supplies disposable connections. Generating SQL does not apply migrations.
+
+```bash
+dotnet tool restore
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+dotnet ef migrations script InitialIdentity AdministratorBootstrap --no-build \
+  --context DealerSyncIdentityDbContext --project backend/DealerSync.Infrastructure \
+  --startup-project backend/DealerSync.Api
+dotnet test --no-build --filter 'FullyQualifiedName~AdministratorBootstrap|FullyQualifiedName~IdentityMigrationTests|FullyQualifiedName~MigrationUpgradeTests'
+dotnet test --no-build --verbosity quiet
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The forward SQL creates the marker table with a primary key and a check limiting it to ID 1. It writes one row
+to the Identity migration history. The marker itself is inserted only after explicit bootstrap begins and is
+committed alongside the account and membership. Keep the table and its data when rolling the application forward
+or restoring a backup. The down migration drops the marker, so downgrading the schema can remove evidence of a
+completed bootstrap.
+
+Local verification passed with 219 backend tests, including 15 focused bootstrap and migration tests. Both EF contexts
+had no pending model changes. Frontend build, application and E2E TypeScript, and ESLint passed on Node `24.22.1`
+and npm `11.19.1`. Playwright passed 154 API client tests and 32 browser acceptance tests. Whitespace and
+owned-resource cleanup passed. These are local results.
+
+The verification host had SDK `10.0.401` and both `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` at
+`10.0.12`. Identity, EF Core, EF Design, and EF CLI use `10.0.16`, and the Npgsql EF provider uses `10.0.0`.
+CI uses `global.json` with SDK patch roll-forward. Review an explicit patched-runtime baseline for local
+and CI use before enabling authentication. The shared ASP.NET Core runtime needs `10.0.16` or a later supported
+.NET 10 patch for [CVE-2026-136581](https://github.com/advisories/GHSA-47j5-f64q-w7xc).
+Use `dotnet --list-runtimes` on the target host to verify what is installed.
+
 ## v0.4.0 Milestone 4 Checkpoint 4B.1
 
 `IdentityMigrationTests` applies the generated migration to two disposable PostgreSQL 17 databases, one empty
