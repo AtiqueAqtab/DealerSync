@@ -1,3 +1,4 @@
+using DealerSync.Api.Security;
 using DealerSync.Api.Logging;
 using DealerSync.Infrastructure.Importers;
 using DealerSync.Api.Errors;
@@ -173,7 +174,9 @@ public static class ReconciliationEndpoints
                         "Inventory reconciliation failed due to conflicting data.");
                 }
             })
-            .WithName("ReconcileInventory");
+            .WithName("ReconcileInventory")
+            .WithMetadata(InteractiveSession.Instance)
+            .AddEndpointFilter(SessionBoundary.GuardReconciliationAsync);
 
         /// Retrieve the 50 most recent reconciliation runs
         group.MapGet("/history",
@@ -183,7 +186,8 @@ public static class ReconciliationEndpoints
 
                     return Results.Ok(runs);
                 })
-            .WithName("GetReconciliationHistory");
+            .WithName("GetReconciliationHistory")
+            .WithMetadata(InteractiveSession.Instance);
 
         // Retrieve a specific reconciliation run by ID
         group.MapGet("/history/{id:guid}",
@@ -201,6 +205,7 @@ public static class ReconciliationEndpoints
 
                     return Results.Ok(run);
                 })
-            .WithName("GetReconciliationRunById");
+            .WithName("GetReconciliationRunById")
+            .WithMetadata(InteractiveSession.Instance);
     }
 }

@@ -102,8 +102,11 @@ public class AdministratorBootstrapTests
         Assert.StartsWith("The Identity schema is incomplete.", Assert.Single(output));
         await using var scope = database.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<DealerSyncIdentityDbContext>();
-        Assert.Single(await context.Database.GetPendingMigrationsAsync());
-        Assert.Empty(await context.Users.ToListAsync());
+        Assert.Collection(await context.Database.GetPendingMigrationsAsync(),
+            migration => Assert.EndsWith("_AdministratorBootstrap", migration),
+            migration => Assert.EndsWith("_StaffSessions", migration));
+        Assert.Equal(0, await context.Database.SqlQueryRaw<int>(
+            """SELECT count(*)::integer AS "Value" FROM identity."AspNetUsers" """).SingleAsync());
     }
 
     [Fact]

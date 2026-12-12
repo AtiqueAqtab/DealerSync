@@ -629,8 +629,14 @@ environment variables, and terminal recording.
 A successful run creates the account and assigns the `Administrator` role. Further attempts against the same
 database are rejected even if the account is later deleted or disabled. The command exits without serving HTTP
 or applying migrations. See [bootstrap checks and recovery limits](docs/TESTING.md#v040-milestone-4-checkpoint-4b2).
-The v0.4.0 branch requires HTTPS for business endpoints and rejects session tickets until server-side validation
-is available. The HTTP instructions above apply to the published v0.3.0 tag.
+The v0.4.0 branch requires HTTPS and a valid server-side session for business endpoints. Checkpoint 4C.2 has
+no sign-in endpoint. The HTTP instructions above apply to the published v0.3.0 tag.
+
+The Identity migration adds session storage and a nullable account disablement timestamp. Apply it explicitly
+using `DealerSyncIdentityDbContext` on a reviewed disposable target. Session settings are read at startup.
+The defaults are 30 minutes idle and 12 hours absolute. For a disposable local setup, override them through
+`StaffSessions__IdleTimeout` and `StaffSessions__AbsoluteLifetime` using .NET time-span values such as
+`00:30:00` and `12:00:00`. See [session behavior and migration checks](docs/TESTING.md#v040-checkpoint-4c2-persistent-revocable-sessions).
 
 With the patched SDK, pinned Node, Docker, OpenSSL, and Playwright Chromium available, run the isolated HTTPS
 smoke suite from the repository root:

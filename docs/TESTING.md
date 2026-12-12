@@ -5,6 +5,70 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Checkpoint 4C.2 persistent revocable sessions
+
+Use the persistent patched SDK and pinned Node from the README. From the repository root, run:
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+bash scripts/verify-runtime.sh
+dotnet ef migrations script AdministratorBootstrap StaffSessions --no-build \
+  --context DealerSyncIdentityDbContext --project backend/DealerSync.Infrastructure \
+  --startup-project backend/DealerSync.Api
+for context in DealerSyncDbContext DealerSyncIdentityDbContext; do
+  dotnet ef migrations has-pending-model-changes --no-build --context "$context" \
+    --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+done
+dotnet test --no-build --filter 'FullyQualifiedName~StaffSessionTests|FullyQualifiedName~ApiSecurityTests|FullyQualifiedName~IdentityMigrationTests|FullyQualifiedName~AdministratorBootstrap|FullyQualifiedName~MigrationUpgradeTests'
+dotnet test --no-build --verbosity quiet
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The forward migration adds `identity."StaffSessions"` and `identity."AspNetUsers"."DisabledAt"`. It leaves
+existing accounts enabled and creates no sessions. Empty and populated upgrade tests compare both migration
+histories and check the existing user ID, password hash, stamp, role assignment, bootstrap marker, and domain
+records. The down migration removes session records and account disablement state. Review backups and recovery
+before applying it. Keep staff access closed during a rollback to a build without the session boundary. A
+restored database may contain earlier revocation state. The recovery process must force fresh sign-in before
+a restored system is opened to staff.
+
+Session policies require an idle timeout of at least one second, an absolute lifetime at least as long as
+the idle timeout, and a maximum absolute lifetime of 365 days. Both use `StaffSessions` configuration.
+The 30-minute idle timeout is evaluated for existing sessions using the current process configuration. The
+12-hour absolute default becomes a fixed UTC deadline when a session is created. Cookie timestamps are bounded
+by that deadline. See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) for activity and revocation behavior.
+
+Tests create synthetic sessions directly through the internal lifecycle service and protect tickets with the real
+cookie format. The app uses its real session validator and disposable PostgreSQL. A controlled clock covers idle
+and absolute expiry. Database barriers cover out-of-order activity, revocation, and expiry or failure before
+reconciliation results are sent. Payload-suppression tests confirm a saved history summary remains available.
+Antiforgery cases cover same-user cross-session replay, anonymous and different-user tokens, request-body reads,
+and the absence of idle renewal on invalid uploads.
+
+The disablement regression first reproduced the lost update with a user loaded before disablement. The standard
+Identity update cleared the timestamp and allowed fresh issuance, although existing sessions remained revoked.
+The regression now checks tracked failed-attempt updates through `UserManager` and detached updates through
+the standard EF user store. It also covers ordinary updates to already-disabled accounts, both orderings of
+concurrent issuance and disablement, a changed security stamp, and repeated disablement.
+
+Local validation passed with SDK `10.0.405` and both shared runtimes at `10.0.16`. The backend build,
+runtime verifier, both EF model checks, and all 72 focused tests passed. The complete backend run had
+190 passes and 86 failures. Those 86 cases match the 4C.1a legacy HTTP failures by test name. The frontend
+build, ESLint, application and E2E TypeScript checks, 162 API client tests, and four trusted HTTPS smoke
+tests passed. Before the disablement review fix, the 32 inventory browser cases ran and failed at the authentication boundary or in a workflow
+that requires authenticated responses. No certificates or resources from this run remained in the runner's
+locations. No new GitHub CI or Ubuntu TLS result is claimed.
+
 ## v0.4.0 Checkpoint 4C.1a trusted HTTPS test infrastructure
 
 From the repository root, use the patched SDK described in the [README](../README.md#net-runtime-for-the-v040-development-branch),

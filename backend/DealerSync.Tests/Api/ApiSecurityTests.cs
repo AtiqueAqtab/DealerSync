@@ -18,7 +18,7 @@ using Npgsql;
 
 namespace DealerSync.Tests.Api;
 
-public class ApiSecurityTests
+public class ApiSecurityTests(SessionApiFactory sessions) : IClassFixture<SessionApiFactory>
 {
     private const string Marker = "SYNTHETIC-SECURITY-MARKER";
 
@@ -63,10 +63,6 @@ public class ApiSecurityTests
             new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5) }, ApiSecurity.Scheme);
         return ApiSecurity.SessionCookie + "=" + CookieOptions(factory).TicketDataFormat.Protect(ticket);
     }
-
-    private static void AcceptFixtureTicket(IServiceCollection services) =>
-        services.PostConfigure<CookieAuthenticationOptions>(ApiSecurity.Scheme, options =>
-            options.Events.OnValidatePrincipal = _ => Task.CompletedTask);
 
     [Theory]
     [InlineData("GET", "/api/reconciliation/status")]
@@ -187,9 +183,10 @@ public class ApiSecurityTests
         string method, string path, string? contentType, bool invalidHeader)
     {
         using var logs = new LogCapture();
-        using var factory = CreateFactory(AcceptFixtureTicket, logs: logs);
+        using var factory = sessions.WithWebHostBuilder(builder =>
+            builder.ConfigureLogging(logging => logging.AddFilter("", LogLevel.Trace).AddProvider(logs)));
         using var client = CreateClient(factory);
-        var session = CreateProtectedCookie(factory);
+        var session = (await sessions.CreateSessionAsync(factory)).Cookie;
         var (cookie, _) = await GetPair(client, session);
         using var request = new HttpRequestMessage(new HttpMethod(method), path + "?private=" + Marker);
         request.Headers.Add("Cookie", session + "; " + cookie);
@@ -211,9 +208,9 @@ public class ApiSecurityTests
     [Fact]
     public async Task FormTokenWithoutHeaderDoesNotAuthorizeMultipartRequest()
     {
-        using var factory = CreateFactory(AcceptFixtureTicket);
+        using var factory = sessions.WithWebHostBuilder(_ => { });
         using var client = CreateClient(factory);
-        var session = CreateProtectedCookie(factory);
+        var session = (await sessions.CreateSessionAsync(factory)).Cookie;
         var (cookie, token) = await GetPair(client, session);
         using var multipart = new MultipartFormDataContent
         {
@@ -230,9 +227,9 @@ public class ApiSecurityTests
     [Fact]
     public async Task ValidPairReachesExistingBusinessHandlers()
     {
-        using var factory = CreateFactory(AcceptFixtureTicket);
+        using var factory = sessions.WithWebHostBuilder(_ => { });
         using var client = CreateClient(factory);
-        var session = CreateProtectedCookie(factory);
+        var session = (await sessions.CreateSessionAsync(factory)).Cookie;
         var (cookie, token) = await GetPair(client, session);
         using var json = JsonContent.Create(new { lightspeedPartNumber = "", shopifySku = "" });
         using var multipart = new MultipartFormDataContent();
@@ -257,16 +254,13 @@ public class ApiSecurityTests
     [Fact]
     public async Task AuthenticatedPolicyDenialUsesStructuredForbiddenResponse()
     {
-        using var factory = CreateFactory(services =>
-        {
-            AcceptFixtureTicket(services);
+        using var factory = sessions.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.PostConfigure<AuthorizationOptions>(options => options.FallbackPolicy =
                 new AuthorizationPolicyBuilder(ApiSecurity.Scheme).RequireAuthenticatedUser()
-                    .RequireClaim("test-only-permission").Build());
-        });
+                    .RequireClaim("test-only-permission").Build())));
         using var client = CreateClient(factory);
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/reconciliation/status");
-        request.Headers.Add("Cookie", CreateProtectedCookie(factory));
+        request.Headers.Add("Cookie", (await sessions.CreateSessionAsync(factory)).Cookie);
         using var response = await client.SendAsync(request);
         await AssertError(response, 403, "access_denied");
     }

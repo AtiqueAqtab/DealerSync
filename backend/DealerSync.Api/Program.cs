@@ -23,7 +23,7 @@ if (args is ["bootstrap-admin", ..])
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddJsonConsole();
 OperationalLogging.Configure(builder.Services);
-builder.Services.AddApiSecurity();
+builder.Services.AddApiSecurity(builder.Configuration);
 
 // Configure PostgreSQL database
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -79,6 +79,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 app.UseMiddleware<ApiAntiforgeryMiddleware>();
+app.UseMiddleware<SessionActivityMiddleware>();
 
 // Register API endpoints
 app.MapHealthEndpoints();

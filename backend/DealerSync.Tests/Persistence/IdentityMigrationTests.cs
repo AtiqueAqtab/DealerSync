@@ -4,6 +4,8 @@ using DealerSync.Infrastructure.Persistence.Entities;
 using DealerSync.Infrastructure.Persistence.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -57,14 +59,59 @@ public class IdentityMigrationTests
         Assert.Equal(populated ? 5 : 0, domainHistory.Length);
         var domainBefore = populated ? await ReadDomainAsync(domain) : null;
 
+        Guid? existingId = null;
+        string? existingHash = null;
+        string? existingStamp = null;
+        if (populated)
+        {
+            await identity.GetService<IMigrator>().MigrateAsync("AdministratorBootstrap");
+            var user = new IdentityUser<Guid>
+            {
+                Id = Guid.NewGuid(), UserName = "SyntheticLegacyAdmin",
+                NormalizedUserName = "SYNTHETICLEGACYADMIN", SecurityStamp = Guid.NewGuid().ToString("N")
+            };
+            var hash = new PasswordHasher<IdentityUser<Guid>>().HashPassword(user, "synthetic legacy password");
+            var roleId = Guid.NewGuid();
+            await identity.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO identity."AspNetUsers" ("Id", "UserName", "NormalizedUserName", "PasswordHash",
+                    "SecurityStamp", "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled",
+                    "LockoutEnabled", "AccessFailedCount")
+                VALUES ({user.Id}, {user.UserName}, {user.NormalizedUserName}, {hash}, {user.SecurityStamp},
+                    false, false, false, false, 0);
+                INSERT INTO identity."AspNetRoles" ("Id", "Name", "NormalizedName")
+                VALUES ({roleId}, 'Administrator', 'ADMINISTRATOR');
+                INSERT INTO identity."AspNetUserRoles" ("UserId", "RoleId") VALUES ({user.Id}, {roleId});
+                INSERT INTO identity."AdministratorBootstrap" ("Id") VALUES (1);
+                """);
+            (existingId, existingHash, existingStamp) = (user.Id, hash, user.SecurityStamp);
+        }
+
         await identity.Database.MigrateAsync();
         var identityHistory = (await identity.Database.GetAppliedMigrationsAsync()).ToArray();
         Assert.Collection(identityHistory,
             migration => Assert.EndsWith("_InitialIdentity", migration),
-            migration => Assert.EndsWith("_AdministratorBootstrap", migration));
+            migration => Assert.EndsWith("_AdministratorBootstrap", migration),
+            migration => Assert.EndsWith("_StaffSessions", migration));
         Assert.Empty(await identity.Database.GetPendingMigrationsAsync());
-        Assert.Empty(await identity.Users.ToListAsync());
-        Assert.Empty(await identity.Roles.ToListAsync());
+        Assert.Equal(0, await identity.Database.SqlQueryRaw<int>(
+            """SELECT count(*)::integer AS "Value" FROM identity."StaffSessions" """).SingleAsync());
+        if (populated)
+        {
+            var account = await identity.Users.AsNoTracking()
+                .Where(user => EF.Property<DateTimeOffset?>(user, "DisabledAt") == null).SingleAsync();
+            Assert.Equal(existingId, account.Id);
+            Assert.Equal(existingHash, account.PasswordHash);
+            Assert.Equal(existingStamp, account.SecurityStamp);
+            var users = migrationScope.ServiceProvider.GetRequiredService<UserManager<IdentityUser<Guid>>>();
+            Assert.True(await users.IsInRoleAsync(account, AdministratorBootstrap.RoleName));
+            Assert.Equal(1, await identity.Database.SqlQueryRaw<int>(
+                """SELECT count(*)::integer AS "Value" FROM identity."AdministratorBootstrap" """).SingleAsync());
+        }
+        else
+        {
+            Assert.Empty(await identity.Users.ToListAsync());
+            Assert.Empty(await identity.Roles.ToListAsync());
+        }
         await AssertStoresAsync(services);
 
         await identity.Database.MigrateAsync();

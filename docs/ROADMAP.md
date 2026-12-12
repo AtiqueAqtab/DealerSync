@@ -366,9 +366,9 @@ Role inheritance, self-verification, export permissions, actor attribution, and 
 The [bootstrap checks](TESTING.md#v040-milestone-4-checkpoint-4b2) cover concurrent attempts, rollback, and safe
 terminal output. 4B.3 establishes SDK `10.0.405` and a minimum of `10.0.16` for both shared runtimes.
 See the [runtime verification and local results](TESTING.md#v040-checkpoint-4b3-runtime-security-baseline).
-4C.1 adds default-deny cookie authentication and header-only CSRF checks over HTTPS. The application cannot
-accept session tickets yet. Server-side sessions follow in 4C.2, sign-in and abuse controls in 4C.3, and authenticated
-regression validation in 4C.4. See [4C.1 validation](TESTING.md#v040-checkpoint-4c1-authentication-and-csrf-foundation).
+4C.1 adds default-deny cookie authentication and header-only CSRF checks over HTTPS. 4C.2 adds persistent
+sessions, account disablement, session-bound antiforgery, and a final session check before reconciliation results
+are sent. Sign-in and abuse controls follow in 4C.3, with authenticated regression validation in 4C.4. See [4C.1 validation](TESTING.md#v040-checkpoint-4c1-authentication-and-csrf-foundation).
 4C.1a adds disposable HTTPS browser and API infrastructure. The [HTTPS smoke suite](TESTING.md#v040-checkpoint-4c1a-trusted-https-test-infrastructure)
 passed on macOS ARM64. Ubuntu verification remains pending. Legacy browser cases now start over HTTPS and reach
 the authentication boundary. They need signed-in fixtures from 4C.4 to exercise inventory workflows again.

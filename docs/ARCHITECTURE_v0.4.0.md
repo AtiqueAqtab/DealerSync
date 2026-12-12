@@ -48,11 +48,50 @@ opt-out. It issues a request token from `GET /api/auth/antiforgery` over HTTPS a
 before binding any unsafe application request. The liveness endpoint stays anonymous and does not run cookie
 authentication. Development OpenAPI requires authentication.
 
-The cookie handler rejects all tickets until 4C.2 can validate server-side sessions. That checkpoint also binds
-antiforgery tokens to a session. Login, logout, token rotation, and abuse controls follow in 4C.3. The 30-minute
-and 12-hour policies describe the future session lifecycle. This checkpoint only sets the 12-hour ticket default.
-Recovery ownership, session retention, password blocklist maintenance, deployment configuration, and business
-authorization remain open.
+4C.2 validates the protected cookie against PostgreSQL on every authenticated request. The cookie carries an
+opaque random session ID and the existing UUID account identifier. The Identity schema stores only a SHA-256
+digest of the session ID, the account reference, UTC timestamps, and the issuance-time security stamp. The
+digest is the primary key. An index on the account reference supports account-wide revocation. Deleting an
+account cascades to its sessions. Prefer disabling accounts and revoking their sessions in one transaction.
+The nullable disablement timestamp belongs to the existing Identity user table and is separate from lockout.
+
+Disabling an account sets the timestamp, rotates both Identity stamps, and revokes its sessions in one
+transaction. The concurrency stamp rejects Identity saves based on an older account version. The security
+stamp invalidates earlier credential checks, including after a later re-enable. EF excludes the disablement
+timestamp from ordinary tracked and detached updates. The explicit lifecycle operation owns that field.
+A repeated disablement preserves the original timestamp and stamps.
+
+Account-wide revocation affects sessions that exist when it runs under the account lock. Issuance that
+commits before the revocation is included. Issuance that takes the lock afterward can succeed for an enabled
+account with current credential verification. Disablement prevents later issuance. A future password recovery
+must rotate the security stamp so earlier verification cannot issue another session.
+
+For 4C.3, verify the password against a fresh snapshot before taking a database row lock. Under the same
+account lock and transaction, reload the account, compare the verified security stamp, and recheck disablement
+and temporary lockout. Record failed attempts or reset the counter through Identity while that transaction
+still holds the lock. Insert the session in that transaction on success and issue its cookie after commit.
+The current session service opens its own transaction. 4C.3 will need to share that transaction boundary
+with login so lockout cannot change between the eligibility check and session creation.
+
+New sessions get a fixed absolute deadline at issuance. The configured idle timeout applies to existing
+sessions after restart. Changes to the absolute lifetime apply to new sessions. The cookie ticket must expire
+no later than the stored deadline. Requests fail at either deadline, including the exact expiry instant.
+Cookie sliding expiration remains off. Database errors fail closed. Rejected tickets do not clear browser cookies.
+
+Mapping operations and reconciliation history reads count as activity, as does a reconciliation submission once
+admitted. Liveness, status, antiforgery issuance, and Development OpenAPI are passive. Mutations pass CSRF before
+activity is recorded. A PostgreSQL user-row lock serializes session writes for the same account with disablement
+and security-stamp changes. The conditional activity update checks current eligibility and preserves the latest
+activity timestamp. Absolute expiry never moves. Protected antiforgery tokens carry session-specific additional
+data through the ASP.NET Core provider. Anonymous tokens still work for future sign-in.
+
+The reconciliation endpoint prepares its summary, detailed JSON, or diagnostics file before rechecking the
+session against the database. Rejection sends no inventory response or download headers. A history summary
+already saved stays committed. Revocation can still race with transmission after the final check, and bytes
+already sent cannot be recalled. Business export permissions and mapping consistency remain later work.
+
+Login, logout, token rotation, and abuse controls follow in 4C.3. Recovery ownership, session retention,
+password blocklist maintenance, deployment configuration, and business authorization remain open.
 
 4C.1a runs Kestrel and Vite on separate HTTPS loopback ports. Each run creates a private CA and separate
 server certificates. Chromium loads that CA as a trust anchor in its disposable profile. Vite uses a dedicated

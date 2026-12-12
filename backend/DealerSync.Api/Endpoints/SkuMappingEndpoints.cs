@@ -1,3 +1,4 @@
+using DealerSync.Api.Security;
 using DealerSync.Api.Logging;
 using DealerSync.Api.Errors;
 using DealerSync.Infrastructure.Persistence.Entities;
@@ -12,7 +13,8 @@ public static class SkuMappingEndpoints
     public static void MapSkuMappingEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/sku-mappings")
-            .WithTags("SKU Mappings");
+            .WithTags("SKU Mappings")
+            .WithMetadata(InteractiveSession.Instance);
 
         // GET /api/sku-mappings
         group.MapGet("/", async (

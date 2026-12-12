@@ -27,6 +27,8 @@ public class DealerSyncApiFactory :
             })
             .Build();
 
+    internal string TestConnectionString => _postgres.GetConnectionString();
+
     public async Task InitializeAsync()
     {
         // Start an isolated PostgreSQL container
