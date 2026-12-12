@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Identity;
 using DealerSync.Infrastructure.Persistence.Identity;
 
 namespace DealerSync.Api.Security;
@@ -25,6 +26,18 @@ internal static class ApiSecurity
                 "StaffSessions requires 1 second <= IdleTimeout <= AbsoluteLifetime <= 365 days.")
             .ValidateOnStart();
         services.AddScoped<StaffSessionStore>();
+        services.AddScoped<StaffLogin>();
+        services.AddOptions<LoginLimits>().Bind(configuration.GetSection("LoginLimits"))
+            .Validate(limits => limits.PerSourcePerMinute >= 1 &&
+                limits.PerSourcePerMinute <= limits.GlobalPerMinute && limits.GlobalPerMinute <= 1000,
+                "LoginLimits requires 1 <= PerSourcePerMinute <= GlobalPerMinute <= 1000.")
+            .ValidateOnStart();
+        services.AddSingleton<LoginAdmission>();
+        services.AddSingleton(provider =>
+        {
+            using var scope = provider.CreateScope();
+            return new DummyPassword(scope.ServiceProvider.GetRequiredService<IPasswordHasher<IdentityUser<Guid>>>());
+        });
         services.AddSingleton<IAntiforgeryAdditionalDataProvider, SessionAntiforgeryBinding>();
         services.AddAuthentication(Scheme).AddCookie(Scheme, options =>
         {

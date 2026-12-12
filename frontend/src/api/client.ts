@@ -81,7 +81,10 @@ const codeMessages: Readonly<Record<number, Readonly<Record<string, string>>>> =
         mapping_identifiers_required: "Both Lightspeed part number and Shopify SKU are required.",
         mapping_identifier_too_long: "SKU identifiers cannot exceed 255 characters.",
     },
-    401: {authentication_required: "Authentication is required to complete this request."},
+    401: {
+        authentication_required: "Authentication is required to complete this request.",
+        invalid_credentials: "The username or password is incorrect.",
+    },
     403: {access_denied: "You do not have permission to complete this request."},
     404: {
         route_not_found: "The requested API resource could not be found.",
@@ -89,7 +92,11 @@ const codeMessages: Readonly<Record<number, Readonly<Record<string, string>>>> =
         reconciliation_run_not_found: "Reconciliation run not found.",
     },
     405: {method_not_allowed: "This request method is not supported."},
-    409: {mapping_conflict: "A conflicting SKU mapping already exists."},
+    409: {
+        mapping_conflict: "A conflicting SKU mapping already exists.",
+        already_authenticated: "Sign out before signing in to another account.",
+    },
+    429: {login_rate_limited: "Too many sign-in attempts. Wait and try again."},
     413: {request_too_large: "The request exceeds the supported size limit. Use smaller input files and try again."},
     415: {unsupported_media_type: "The request content type is not supported. Check the input format and try again."},
     500: {internal_error: "An unexpected application error occurred. Try again; if the problem continues, contact the application maintainer."},

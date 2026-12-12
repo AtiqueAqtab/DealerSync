@@ -2,6 +2,9 @@ namespace DealerSync.Api.Errors;
 
 public static class ApiErrorCodes
 {
+    public const string InvalidCredentials = "invalid_credentials";
+    public const string AlreadyAuthenticated = "already_authenticated";
+    public const string LoginRateLimited = "login_rate_limited";
     public const string AuthenticationRequired = "authentication_required";
     public const string AccessDenied = "access_denied";
     public const string CsrfInvalid = "csrf_invalid";

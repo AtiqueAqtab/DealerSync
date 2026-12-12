@@ -65,6 +65,7 @@ app.MapWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<IEndpointName
 
 app.Use(async (context, next) =>
 {
+    context.Response.Headers.CacheControl = "no-store";
     if (!context.Request.IsHttps)
     {
         await ApiErrors.Create(context, 400, ApiErrorCodes.HttpsRequired,
@@ -72,18 +73,19 @@ app.Use(async (context, next) =>
         return;
     }
 
-    context.Response.Headers.CacheControl = "no-store";
     await next(context);
 });
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 app.UseMiddleware<ApiAntiforgeryMiddleware>();
+app.Use(LoginAdmission.InvokeAsync);
 app.UseMiddleware<SessionActivityMiddleware>();
 
 // Register API endpoints
 app.MapHealthEndpoints();
 app.MapAntiforgeryEndpoint();
+app.MapAuthEndpoints();
 app.MapReconciliationEndpoints();
 app.MapSkuMappingEndpoints();
 

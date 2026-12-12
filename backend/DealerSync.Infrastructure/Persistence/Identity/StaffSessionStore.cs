@@ -36,6 +36,13 @@ public sealed class StaffSessionStore(
             cancellationToken);
         if (!eligible || string.IsNullOrEmpty(verifiedStamp)) return null;
 
+        var session = await InsertAsync(userId, verifiedStamp, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return session;
+    }
+
+    internal async Task<IssuedSession> InsertAsync(Guid userId, string verifiedStamp, CancellationToken cancellationToken)
+    {
         var id = RandomNumberGenerator.GetHexString(64, lowercase: true);
         var now = clock.GetUtcNow();
         // PostgreSQL timestamps have microsecond precision.
@@ -48,22 +55,33 @@ public sealed class StaffSessionStore(
             AbsoluteExpiresAt = expiresAt, SecurityStamp = verifiedStamp
         });
         await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return new IssuedSession(id, now, expiresAt);
     }
 
     public async Task<bool> ValidateAsync(Guid userId, string id, DateTimeOffset ticketExpiresAt,
+        CancellationToken cancellationToken = default) =>
+        await ReadStatusAsync(userId, id, ticketExpiresAt, cancellationToken) is not null;
+
+    public sealed record SessionStatus(string Username, DateTimeOffset IdleExpiresAt, DateTimeOffset AbsoluteExpiresAt);
+
+    public async Task<SessionStatus?> ReadStatusAsync(Guid userId, string id, DateTimeOffset ticketExpiresAt,
         CancellationToken cancellationToken = default)
     {
         var digest = Digest(id);
-        if (digest is null) return false;
+        if (digest is null) return null;
 
         var session = await EligibleSessions(userId, digest, ticketExpiresAt)
-            .Select(row => new { row.LastActivityAt, row.AbsoluteExpiresAt }).SingleOrDefaultAsync(cancellationToken);
+            .Select(row => new { row.LastActivityAt, row.AbsoluteExpiresAt, row.User.UserName }).SingleOrDefaultAsync(cancellationToken);
         // Sample time after the read so a slow query cannot authorize an already expired response.
         var now = clock.GetUtcNow();
-        return session is not null && ticketExpiresAt > now && session.AbsoluteExpiresAt > now &&
-            session.LastActivityAt > now - policy.Value.IdleTimeout;
+        if (session?.UserName is not { } username || ticketExpiresAt <= now || session.AbsoluteExpiresAt <= now)
+            return null;
+
+        var idleExpiresAt = session.LastActivityAt + policy.Value.IdleTimeout;
+        return idleExpiresAt > now
+            ? new SessionStatus(username, idleExpiresAt < ticketExpiresAt ? idleExpiresAt : ticketExpiresAt,
+                session.AbsoluteExpiresAt)
+            : null;
     }
 
     public async Task<bool> RecordActivityAsync(Guid userId, string id, DateTimeOffset ticketExpiresAt,
@@ -131,7 +149,7 @@ public sealed class StaffSessionStore(
             EF.Property<DateTimeOffset?>(session.User, "DisabledAt") == null &&
             session.User.SecurityStamp == session.SecurityStamp);
 
-    private Task LockAccountAsync(Guid userId, CancellationToken cancellationToken) =>
+    internal Task LockAccountAsync(Guid userId, CancellationToken cancellationToken) =>
         database.Database.SqlQuery<Guid>(
             $"""SELECT "Id" AS "Value" FROM identity."AspNetUsers" WHERE "Id" = {userId} FOR UPDATE""")
             .ToListAsync(cancellationToken);

@@ -56,6 +56,9 @@ public static class OperationalLogging
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimEnd('/');
         return (context.Request.Method, route) switch
         {
+            ("POST", "/api/auth/login") => ("Login", "/api/auth/login"),
+            ("POST", "/api/auth/logout") => ("Logout", "/api/auth/logout"),
+            ("GET", "/api/auth/session") => ("SessionStatus", "/api/auth/session"),
             ("GET", "/api/auth/antiforgery") => ("AntiforgeryToken", "/api/auth/antiforgery"),
             ("GET", "/api/health") => ("Health", "/api/health"),
             ("GET", "/api/reconciliation/status") => ("ReconciliationStatus", "/api/reconciliation/status"),

@@ -90,13 +90,13 @@ public class ApiSecurityTests(SessionApiFactory sessions) : IClassFixture<Sessio
         using var factory = CreateFactory();
         using var client = CreateClient(factory);
         var endpoints = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints;
-        Assert.Equal(new[] { "/api/auth/antiforgery", "/api/health" },
+        Assert.Equal(new[] { "/api/auth/antiforgery", "/api/auth/login", "/api/health" },
             endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
                 .Where(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
                 .Select(endpoint => endpoint.RoutePattern.RawText).Order().ToArray());
         Assert.DoesNotContain(endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>(), endpoint =>
             endpoint.RoutePattern.RawText?.StartsWith("/openapi", StringComparison.Ordinal) == true ||
-            endpoint.RoutePattern.RawText is "/api/auth/login" or "/api/auth/register" or "/api/auth/logout");
+            endpoint.RoutePattern.RawText is "/api/auth/register");
     }
 
     [Fact]

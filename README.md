@@ -629,8 +629,9 @@ environment variables, and terminal recording.
 A successful run creates the account and assigns the `Administrator` role. Further attempts against the same
 database are rejected even if the account is later deleted or disabled. The command exits without serving HTTP
 or applying migrations. See [bootstrap checks and recovery limits](docs/TESTING.md#v040-milestone-4-checkpoint-4b2).
-The v0.4.0 branch requires HTTPS and a valid server-side session for business endpoints. Checkpoint 4C.2 has
-no sign-in endpoint. The HTTP instructions above apply to the published v0.3.0 tag.
+The v0.4.0 branch requires HTTPS and a valid server-side session for business endpoints. Checkpoint 4C.3
+provides login, session status, and logout through the API. React sign-in and staff rollout remain later work.
+The HTTP instructions above apply to the published v0.3.0 tag.
 
 The Identity migration adds session storage and a nullable account disablement timestamp. Apply it explicitly
 using `DealerSyncIdentityDbContext` on a reviewed disposable target. Session settings are read at startup.

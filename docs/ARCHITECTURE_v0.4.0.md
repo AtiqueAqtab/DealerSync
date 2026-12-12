@@ -66,12 +66,30 @@ commits before the revocation is included. Issuance that takes the lock afterwar
 account with current credential verification. Disablement prevents later issuance. A future password recovery
 must rotate the security stamp so earlier verification cannot issue another session.
 
-For 4C.3, verify the password against a fresh snapshot before taking a database row lock. Under the same
-account lock and transaction, reload the account, compare the verified security stamp, and recheck disablement
-and temporary lockout. Record failed attempts or reset the counter through Identity while that transaction
-still holds the lock. Insert the session in that transaction on success and issue its cookie after commit.
-The current session service opens its own transaction. 4C.3 will need to share that transaction boundary
-with login so lockout cannot change between the eligibility check and session creation.
+Login verifies the password against a fresh snapshot with the standard Identity hasher. Under the account
+row lock, it reloads the user and checks the verified stamp and hash, disablement, and temporary lockout.
+Counter updates, any hash upgrade, and session insertion share one transaction. A rehash of the same
+password preserves the security stamp. The cookie is issued only after commit and a fresh session check.
+An unknown user gets one verification against a process-local dummy hash. Locked and disabled accounts
+with password hashes still perform hash verification. Response messages are uniform, but database work and
+hash parameters can differ in timing.
+
+Five failed attempts trigger a 15-minute lockout. The deadline uses the server clock. Attempts during an
+active lockout do not extend it, and existing sessions stay valid. A successful eligible login clears the counter.
+The process-local limiter allows 10 attempts per immediate peer and 60 overall in each one-minute window
+by default. HTTPS, authentication, authorization, and antiforgery checks run before credential admission.
+Missing or invalid CSRF tokens leave both budgets available. Admitted requests use a permit before the server
+reads credential bodies, looks up accounts for login, or verifies passwords.
+
+One lock protects both counters and the window reset. A peer gets an entry only when a request is admitted,
+so the dictionary holds at most the global permit count. Entries clear on rollover. Requests are never queued.
+A fixed window allows short bursts when traffic arrives near the end of one window and the start of the next.
+Employees behind one IP share a budget, and each application instance has its own counts.
+
+A separate coarse request limit could reduce load on early middleware. It would need its own budget and
+shared-address policy to avoid recreating the same availability problem. 4C.3 leaves that control for
+deployment review. TLS, cookie validation, and CSRF still take work before credential admission, and callers
+that obtain a valid token pair can consume the credential budget.
 
 New sessions get a fixed absolute deadline at issuance. The configured idle timeout applies to existing
 sessions after restart. Changes to the absolute lifetime apply to new sessions. The cookie ticket must expire
@@ -83,15 +101,24 @@ admitted. Liveness, status, antiforgery issuance, and Development OpenAPI are pa
 activity is recorded. A PostgreSQL user-row lock serializes session writes for the same account with disablement
 and security-stamp changes. The conditional activity update checks current eligibility and preserves the latest
 activity timestamp. Absolute expiry never moves. Protected antiforgery tokens carry session-specific additional
-data through the ASP.NET Core provider. Anonymous tokens still work for future sign-in.
+data through the ASP.NET Core provider. Anonymous tokens authorize login.
 
 The reconciliation endpoint prepares its summary, detailed JSON, or diagnostics file before rechecking the
 session against the database. Rejection sends no inventory response or download headers. A history summary
 already saved stays committed. Revocation can still race with transmission after the final check, and bytes
 already sent cannot be recalled. Business export permissions and mapping consistency remain later work.
 
-Login, logout, token rotation, and abuse controls follow in 4C.3. Recovery ownership, session retention,
-password blocklist maintenance, deployment configuration, and business authorization remain open.
+Login and logout expire the antiforgery cookie. The client fetches a fresh token after the transition.
+Logout revokes the current session before expiring its cookies. Concurrent requests from one browser may
+receive Set-Cookie responses out of order. Server-side revocation still denies a revoked ticket, but a late
+transition response can replace or delete a newer browser cookie. The 4D client should serialize transitions
+and recheck session status after uncertain failures. An interrupted response can leave a committed session
+without a usable browser cookie.
+
+The 30-minute idle and 12-hour absolute defaults remain in use. The existing 365-day configuration ceiling
+is unchanged pending a policy decision. A 24-hour ceiling would cap misconfiguration at a day while
+allowing the approved 12-hour shift. Recovery ownership, session retention, password blocklist maintenance,
+deployment configuration, and business authorization remain open.
 
 4C.1a runs Kestrel and Vite on separate HTTPS loopback ports. Each run creates a private CA and separate
 server certificates. Chromium loads that CA as a trust anchor in its disposable profile. Vite uses a dedicated

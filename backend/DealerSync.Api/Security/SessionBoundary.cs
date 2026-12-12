@@ -10,16 +10,23 @@ internal sealed class SessionBoundary(Guid userId, string id, DateTimeOffset exp
     internal const string SessionClaim = "dealersync_session";
 
     internal string Binding => id;
+    internal StaffSessionStore.SessionStatus? Status { get; private set; }
+
+    internal Task RevokeAsync(HttpContext context) =>
+        context.RequestServices.GetRequiredService<StaffSessionStore>()
+            .RevokeAsync(userId, id, context.RequestAborted);
 
     internal static async Task ValidateTicketAsync(CookieValidatePrincipalContext context)
     {
         var session = ReadTicket(context.Principal, context.Properties.ExpiresUtc);
-        if (context.Properties.IsPersistent || session is null || !await session.ValidateAsync(context.HttpContext))
+        if (context.Properties.IsPersistent || session is null ||
+            await session.ReadStatusAsync(context.HttpContext) is not { } status)
         {
             context.RejectPrincipal();
             return;
         }
 
+        session.Status = status;
         context.HttpContext.Features.Set(session);
     }
 
@@ -27,7 +34,7 @@ internal sealed class SessionBoundary(Guid userId, string id, DateTimeOffset exp
     {
         var session = ReadTicket(context.Principal, context.Properties.ExpiresUtc);
         if (context.Properties.IsPersistent || session is null || !await session.ValidateAsync(context.HttpContext))
-            throw new InvalidOperationException("A validated nonpersistent staff session is required to sign in.");
+            throw new SessionUnavailableForSignInException();
     }
 
     private static SessionBoundary? ReadTicket(ClaimsPrincipal? principal, DateTimeOffset? expiresAt) =>
@@ -39,6 +46,10 @@ internal sealed class SessionBoundary(Guid userId, string id, DateTimeOffset exp
     internal Task<bool> RecordActivityAsync(HttpContext context) =>
         context.RequestServices.GetRequiredService<StaffSessionStore>()
             .RecordActivityAsync(userId, id, expiresAt, context.RequestAborted);
+
+    private Task<StaffSessionStore.SessionStatus?> ReadStatusAsync(HttpContext context) =>
+        context.RequestServices.GetRequiredService<StaffSessionStore>()
+            .ReadStatusAsync(userId, id, expiresAt, context.RequestAborted);
 
     private Task<bool> ValidateAsync(HttpContext context) =>
         context.RequestServices.GetRequiredService<StaffSessionStore>()
@@ -67,3 +78,5 @@ internal sealed class InteractiveSession
     internal static readonly InteractiveSession Instance = new();
     private InteractiveSession() { }
 }
+
+internal sealed class SessionUnavailableForSignInException : Exception;

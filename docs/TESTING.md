@@ -5,6 +5,53 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Checkpoint 4C.3 login, logout, and abuse prevention
+
+| Route | Contract |
+| --- | --- |
+| `GET /api/auth/antiforgery` | Returns `requestToken` for the current identity and sets the paired cookie. |
+| `POST /api/auth/login` | Accepts only UTF-8 JSON with `username` and `password`, each nonempty and up to 256 UTF-16 code units. Requires the paired CSRF header. The 8 KiB cap applies with or without Content-Length. Returns 200 with `username`, `idleExpiresAt`, and `absoluteExpiresAt`. It sets a nonpersistent session cookie after commit and clears the antiforgery cookie. |
+| `GET /api/auth/session` | Returns the same three fields for a valid session. The check does not renew or refresh the session. |
+| `POST /api/auth/logout` | Requires a session-bound CSRF token. Revokes the current session, clears both cookies, and returns 204. Other sessions stay valid. |
+
+These routes use HTTPS, `no-store`, and the existing correlation-linked error envelope. Login uses 400 for
+invalid input or CSRF, 401 for invalid credentials, 409 for an existing authenticated session, 413 for
+oversized input, 415 for unsupported media, 429 for throttling, and 503 for database outages. The 429 response
+includes the remaining window in seconds. Fetch a new antiforgery pair after login or logout.
+Configure the per-instance limiter through `LoginLimits__PerSourcePerMinute` and `LoginLimits__GlobalPerMinute`.
+Validation requires 1 ≤ per-source ≤ global ≤ 1000. Limits default to 10 and 60. Common-password screening
+belongs to credential establishment and recovery. Its blocklist owner and maintenance procedure remain open.
+
+From the repository root, use the patched SDK and synthetic test configuration in the 4C.2 section below.
+Add `FullyQualifiedName~LoginEndpointTests` to that focused test filter. The same frontend commands also apply.
+Run the trusted Chromium and authentication smoke together with:
+
+```bash
+npm --prefix frontend run test:e2e:https
+```
+
+The smoke run creates one synthetic user only after verifying the disposable database and applying both
+migration chains. It uses the standard Identity V3 fixture format with a random password. The runner supplies
+seed SQL through stdin and passes the credentials only to the smoke process. Chromium uses an isolated
+profile. The smoke captures no traces, video, screenshots, or storage-state files, and its assertions
+report status codes and booleans. The profile and credentials are discarded with the run. Production
+accounts continue to use ASP.NET Core Identity for password hashing and verification.
+
+The backend tests cover bootstrap login, passive status, generic credential errors, input and CSRF
+rejection, five concurrent failures, exact lockout expiry, stale verification during lockout, disablement
+and stamp changes, rehash, write failure, throttling, and logout. The admission review tests verify that
+missing and invalid CSRF tokens leave a one-attempt budget available. A concurrent test checks both limits,
+credential-body and hashing short-circuits, session counts, and Retry-After at the window boundary. The browser smoke checks real sign-in,
+cookie attributes, pre-login token rejection, logout, and rejected replay of the revoked cookie.
+
+Local validation used SDK `10.0.405` and both shared runtimes at `10.0.16`. Backend build,
+runtime verification, both EF model checks, frontend build, ESLint, and application and E2E TypeScript passed.
+The focused backend run passed all 102 cases. The full backend run passed 220 of 306. Its 86 failures match
+the legacy HTTP failures from 4C.2 by test name. The 168 frontend API client tests and five Chromium smoke
+tests passed on macOS ARM64. Before the admission review fix, all 32 inventory browser cases ran and failed at the authentication boundary or
+in workflows that depend on signed-in responses. Whitespace and owned-resource cleanup passed. These are
+local results. 4C.4 will adapt the old fixtures to real login and paired antiforgery tokens.
+
 ## v0.4.0 Checkpoint 4C.2 persistent revocable sessions
 
 Use the persistent patched SDK and pinned Node from the README. From the repository root, run:
@@ -81,7 +128,7 @@ npm --prefix frontend run test:e2e:https
 npm --prefix frontend run test:e2e
 ```
 
-The first command runs four HTTPS smoke checks. The second runs the existing client and inventory browser suites.
+The first command runs four HTTPS smoke checks and the 4C.3 authentication smoke. The second runs the existing client and inventory browser suites.
 CI runs the smoke command before the backend regression gate so transitional backend failures do not prevent
 HTTPS verification.
 

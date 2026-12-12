@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {randomBytes, randomUUID} from 'node:crypto';
+import {pbkdf2Sync, randomBytes, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, readdir, realpath, rm} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
@@ -39,12 +39,16 @@ Object.assign(environment, {
     DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false',
 });
 
-function start(command, args, {cwd = root, env = environment, capture = false, quiet = false} = {}) {
+function start(command, args, {cwd = root, env = environment, capture = false, quiet = false, input} = {}) {
     if (interrupted) throw new Error('Test run interrupted.');
     const child = spawn(command, args, {
         cwd, env, detached: true,
-        stdio: capture ? ['ignore', 'pipe', quiet ? 'ignore' : 'inherit'] : 'inherit',
+        stdio: capture ? [input === undefined ? 'ignore' : 'pipe', 'pipe', quiet ? 'ignore' : 'inherit'] : 'inherit',
     });
+    if (input !== undefined) {
+        child.stdin.on('error', () => { /* The process exit reports write failures. */ });
+        child.stdin.end(input);
+    }
     let stdout = '';
     if (capture) child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
     const entry = {child, finished: false};
@@ -221,6 +225,7 @@ try {
             AND to_regclass('public."SkuMappings"') IS NOT NULL
             AND to_regclass('public."ReconciliationRuns"') IS NOT NULL
             AND to_regclass('identity."AspNetUsers"') IS NOT NULL
+            AND to_regclass('identity."StaffSessions"') IS NOT NULL
             AND to_regclass('identity."AdministratorBootstrap"') IS NOT NULL;`,
     ], {capture: true});
     assert.equal(schemaReady, 't', 'Disposable PostgreSQL schema readiness check failed.');
@@ -260,6 +265,28 @@ try {
         NODE_EXTRA_CA_CERTS: tls.ca,
     };
     if (smoke) {
+        // Seed one disposable browser fixture in the verified container. Identity V3's
+        // interoperable test fixture format avoids adding a provisioning endpoint or CLI.
+        const loginName = 'SyntheticSmoke-' + runId;
+        const loginPassword = randomBytes(24).toString('hex');
+        const salt = randomBytes(16);
+        const header = Buffer.alloc(13);
+        header[0] = 1;
+        header.writeUInt32BE(2, 1); // Identity V3 PBKDF2-HMAC-SHA512.
+        header.writeUInt32BE(100_000, 5);
+        header.writeUInt32BE(salt.length, 9);
+        const hash = Buffer.concat([header, salt, pbkdf2Sync(loginPassword, salt, 100_000, 32, 'sha512')])
+            .toString('base64');
+        const seedSql = `INSERT INTO identity."AspNetUsers"
+            ("Id", "UserName", "NormalizedUserName", "PasswordHash", "SecurityStamp", "ConcurrencyStamp",
+             "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount")
+            VALUES ('${randomUUID()}', '${loginName}', '${loginName.toUpperCase()}', '${hash}',
+                    '${randomUUID()}', '${randomUUID()}', false, false, false, true, 0);`;
+        await run('docker', ['exec', '-i', containerId, 'psql', '-q', '-v', 'ON_ERROR_STOP=1',
+            '-U', username, '-d', database], {capture: true, quiet: true, input: seedSql});
+        Object.assign(browserEnvironment, {
+            DEALERSYNC_SMOKE_USERNAME: loginName, DEALERSYNC_SMOKE_PASSWORD: loginPassword,
+        });
         const negativePort = await reservePort();
         const negativeUrl = `https://127.0.0.1:${negativePort.port}`;
         await negativePort.release();
@@ -276,7 +303,7 @@ try {
         });
     }
 
-    const playwrightArgs = smoke ? ['https-infrastructure.spec.ts'] : ['--grep-invert', '@https-infrastructure'];
+    const playwrightArgs = smoke ? ['https-infrastructure.spec.ts', 'authentication-smoke.spec.ts'] : ['--grep-invert', '@https-infrastructure'];
     console.log(smoke ? '[e2e] Running HTTPS security smoke tests.' :
         '[e2e] Running Chromium reconciliation tests against the isolated HTTPS stack.');
     await run(process.execPath, [
