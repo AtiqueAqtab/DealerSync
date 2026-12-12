@@ -1,3 +1,5 @@
+import ApiErrorNotice from "../../components/ApiErrorNotice";
+import {getApiErrorDisplay, type ApiErrorDisplay} from "../../api/client";
 import {useState} from "react";
 import {Plus} from "lucide-react";
 
@@ -13,7 +15,7 @@ export default function CreateMappingForm({
     const [lightspeedPartNumber, setLightspeedPartNumber] = useState("");
     const [shopifySku, setShopifySku] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | ApiErrorDisplay | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
 
     const handleSubmit = async (
@@ -56,10 +58,9 @@ export default function CreateMappingForm({
 
             await onCreated();
         } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") return;
             setError(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to create SKU mapping."
+                getApiErrorDisplay(err, "Unable to create SKU mapping. Try again.")
             );
         } finally {
             setIsSubmitting(false);
@@ -129,12 +130,7 @@ export default function CreateMappingForm({
                 </div>
 
                 {error && (
-                    <p
-                        role="alert"
-                        className="text-sm text-red-600 dark:text-red-400"
-                    >
-                        {error}
-                    </p>
+                    <ApiErrorNotice error={error}/>
                 )}
 
                 {success && (

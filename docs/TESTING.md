@@ -2,7 +2,777 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The suite has 24 Chromium tests: the exact-match smoke test, three supplier-safety tests, seven quantity-validation tests, one diagnostics text/export test, two mapping-workflow tests, five approved-export tests, and five reliability tests. History UI remains outside browser coverage; CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 168 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+
+
+## v0.4.0 Checkpoint 4C.4 authenticated regression
+
+Run from the repository root with the pinned Node version, restored tools and dependencies, Docker, OpenSSL,
+and Playwright Chromium. The loopback fallback selects an unreachable database until a test fixture supplies its
+own connection. Both model checks inspect migration metadata and do not apply migrations.
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build --no-restore
+bash scripts/verify-runtime.sh
+for context in DealerSyncDbContext DealerSyncIdentityDbContext; do
+  dotnet ef migrations has-pending-model-changes --no-build --context "$context" \
+    --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+done
+dotnet test --no-build --no-restore
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+(cd frontend && DEALERSYNC_E2E_RUN_ID=client-foundation \
+  DEALERSYNC_E2E_BASE_URL=http://127.0.0.1:1 npx --no-install playwright test)
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+Backend API fixtures verify the database name, apply domain and Identity migrations, and create synthetic accounts
+through Identity's user manager. Each authenticated client has its own cookie jar. It gets an anonymous antiforgery
+token, signs in through the API, then gets a token bound to its session. Anonymous and negative CSRF cases use
+clients that do not add a valid token. Fault-injection tests can take the domain database offline while Identity
+continues to use the disposable database.
+
+The browser runner seeds one synthetic account in the verified test database per run. Each test signs in to
+its own fresh Chromium profile and logs out before closing it. API setup shares the browser cookie jar.
+The harness adds a CSRF header to same-origin API writes and preserves request bodies, multipart boundaries, and
+explicitly supplied headers. Negative tests can opt out of sign-in or header injection. These fixtures use finite
+100-attempt budgets because a suite shares a loopback peer. A separate backend test exercises the production
+defaults of 10 attempts per peer and 60 overall in a one-minute window.
+
+Authenticated browser runs disable traces, screenshots, video, and HTML reports. The reporter prints test
+names, outcomes, and source locations. Playwright can still write a plain-text failure context during a run,
+so its output directory is temporary and individual test output is discarded. Use the retained metadata
+with the API's status codes and correlation IDs to investigate a failure. CI retains only the reviewed browser result summaries. Browser profiles, certificates, per-run
+Data Protection keys, and the owned PostgreSQL container are removed during teardown.
+
+This checkpoint restores the backend and browser regression gates. See the roadmap for recorded local results.
+On Ubuntu 24.04, [the first published 4C.4 run](https://github.com/AtiqueAqtab/DealerSync/actions/runs/48931658572)
+passed all five HTTPS and authentication smoke tests. It stopped after one backend startup test failed, before
+the frontend client and inventory browser steps. React authentication and CSRF integration are 4D work.
+Final Milestone 4 security validation follows in 4E.
+
+The invalid session policy tests launch the real API entry point in a temporary directory. Each case checks
+the exit status, the validation exception and policy message, and that the API never listens. The tests use an
+unreachable loopback connection and need no database container. From the root, after building, run:
+
+```bash
+dotnet test --no-build --no-restore --filter FullyQualifiedName~InvalidSessionPolicyFailsStartup
+```
+
+Integration fixtures dispose their owned PostgreSQL containers on setup failures as well as normal teardown.
+The CI gate fails immediately for leftover database containers or other unexpected Testcontainers containers.
+It gives the Ryuk helper up to 25 seconds to finish its asynchronous shutdown, then fails with container
+details if the helper is still present.
+
+## v0.4.0 Checkpoint 4C.3 login, logout, and abuse prevention
+
+| Route | Contract |
+| --- | --- |
+| `GET /api/auth/antiforgery` | Returns `requestToken` for the current identity and sets the paired cookie. |
+| `POST /api/auth/login` | Accepts only UTF-8 JSON with `username` and `password`, each nonempty and up to 256 UTF-16 code units. Requires the paired CSRF header. The 8 KiB cap applies with or without Content-Length. Returns 200 with `username`, `idleExpiresAt`, and `absoluteExpiresAt`. It sets a nonpersistent session cookie after commit and clears the antiforgery cookie. |
+| `GET /api/auth/session` | Returns the same three fields for a valid session. The check does not renew or refresh the session. |
+| `POST /api/auth/logout` | Requires a session-bound CSRF token. Revokes the current session, clears both cookies, and returns 204. Other sessions stay valid. |
+
+These routes use HTTPS, `no-store`, and the existing correlation-linked error envelope. Login uses 400 for
+invalid input or CSRF, 401 for invalid credentials, 409 for an existing authenticated session, 413 for
+oversized input, 415 for unsupported media, 429 for throttling, and 503 for database outages. The 429 response
+includes the remaining window in seconds. Fetch a new antiforgery pair after login or logout.
+Configure the per-instance limiter through `LoginLimits__PerSourcePerMinute` and `LoginLimits__GlobalPerMinute`.
+Validation requires 1 ≤ per-source ≤ global ≤ 1000. Limits default to 10 and 60. Common-password screening
+belongs to credential establishment and recovery. Its blocklist owner and maintenance procedure remain open.
+
+From the repository root, use the patched SDK and synthetic test configuration in the 4C.2 section below.
+Add `FullyQualifiedName~LoginEndpointTests` to that focused test filter. The same frontend commands also apply.
+Run the trusted Chromium and authentication smoke together with:
+
+```bash
+npm --prefix frontend run test:e2e:https
+```
+
+The smoke run creates one synthetic user only after verifying the disposable database and applying both
+migration chains. It uses the standard Identity V3 fixture format with a random password. The runner supplies
+seed SQL through stdin and passes the credentials only to the smoke process. Chromium uses an isolated
+profile. The smoke captures no traces, video, screenshots, or storage-state files, and its assertions
+report status codes and booleans. The profile and credentials are discarded with the run. Production
+accounts continue to use ASP.NET Core Identity for password hashing and verification.
+
+The backend tests cover bootstrap login, passive status, generic credential errors, input and CSRF
+rejection, five concurrent failures, exact lockout expiry, stale verification during lockout, disablement
+and stamp changes, rehash, write failure, throttling, and logout. The admission review tests verify that
+missing and invalid CSRF tokens leave a one-attempt budget available. A concurrent test checks both limits,
+credential-body and hashing short-circuits, session counts, and Retry-After at the window boundary. The browser smoke checks real sign-in,
+cookie attributes, pre-login token rejection, logout, and rejected replay of the revoked cookie.
+
+Local validation used SDK `10.0.405` and both shared runtimes at `10.0.16`. Backend build,
+runtime verification, both EF model checks, frontend build, ESLint, and application and E2E TypeScript passed.
+The focused backend run passed all 102 cases. The full backend run passed 220 of 306. Its 86 failures match
+the legacy HTTP failures from 4C.2 by test name. The 168 frontend API client tests and five Chromium smoke
+tests passed on macOS ARM64. Before the admission review fix, all 32 inventory browser cases ran and failed at the authentication boundary or
+in workflows that depend on signed-in responses. Whitespace and owned-resource cleanup passed. These are
+local results. 4C.4 will adapt the old fixtures to real login and paired antiforgery tokens.
+
+## v0.4.0 Checkpoint 4C.2 persistent revocable sessions
+
+Use the persistent patched SDK and pinned Node from the README. From the repository root, run:
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+bash scripts/verify-runtime.sh
+dotnet ef migrations script AdministratorBootstrap StaffSessions --no-build \
+  --context DealerSyncIdentityDbContext --project backend/DealerSync.Infrastructure \
+  --startup-project backend/DealerSync.Api
+for context in DealerSyncDbContext DealerSyncIdentityDbContext; do
+  dotnet ef migrations has-pending-model-changes --no-build --context "$context" \
+    --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+done
+dotnet test --no-build --filter 'FullyQualifiedName~StaffSessionTests|FullyQualifiedName~ApiSecurityTests|FullyQualifiedName~IdentityMigrationTests|FullyQualifiedName~AdministratorBootstrap|FullyQualifiedName~MigrationUpgradeTests'
+dotnet test --no-build --verbosity quiet
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The forward migration adds `identity."StaffSessions"` and `identity."AspNetUsers"."DisabledAt"`. It leaves
+existing accounts enabled and creates no sessions. Empty and populated upgrade tests compare both migration
+histories and check the existing user ID, password hash, stamp, role assignment, bootstrap marker, and domain
+records. The down migration removes session records and account disablement state. Review backups and recovery
+before applying it. Keep staff access closed during a rollback to a build without the session boundary. A
+restored database may contain earlier revocation state. The recovery process must force fresh sign-in before
+a restored system is opened to staff.
+
+Session policies require an idle timeout of at least one second, an absolute lifetime at least as long as
+the idle timeout, and a maximum absolute lifetime of 365 days. Both use `StaffSessions` configuration.
+The 30-minute idle timeout is evaluated for existing sessions using the current process configuration. The
+12-hour absolute default becomes a fixed UTC deadline when a session is created. Cookie timestamps are bounded
+by that deadline. See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) for activity and revocation behavior.
+
+Tests create synthetic sessions directly through the internal lifecycle service and protect tickets with the real
+cookie format. The app uses its real session validator and disposable PostgreSQL. A controlled clock covers idle
+and absolute expiry. Database barriers cover out-of-order activity, revocation, and expiry or failure before
+reconciliation results are sent. Payload-suppression tests confirm a saved history summary remains available.
+Antiforgery cases cover same-user cross-session replay, anonymous and different-user tokens, request-body reads,
+and the absence of idle renewal on invalid uploads.
+
+The disablement regression first reproduced the lost update with a user loaded before disablement. The standard
+Identity update cleared the timestamp and allowed fresh issuance, although existing sessions remained revoked.
+The regression now checks tracked failed-attempt updates through `UserManager` and detached updates through
+the standard EF user store. It also covers ordinary updates to already-disabled accounts, both orderings of
+concurrent issuance and disablement, a changed security stamp, and repeated disablement.
+
+Local validation passed with SDK `10.0.405` and both shared runtimes at `10.0.16`. The backend build,
+runtime verifier, both EF model checks, and all 72 focused tests passed. The complete backend run had
+190 passes and 86 failures. Those 86 cases match the 4C.1a legacy HTTP failures by test name. The frontend
+build, ESLint, application and E2E TypeScript checks, 162 API client tests, and four trusted HTTPS smoke
+tests passed. Before the disablement review fix, the 32 inventory browser cases ran and failed at the authentication boundary or in a workflow
+that requires authenticated responses. No certificates or resources from this run remained in the runner's
+locations. No new GitHub CI or Ubuntu TLS result is claimed.
+
+## v0.4.0 Checkpoint 4C.1a trusted HTTPS test infrastructure
+
+From the repository root, use the patched SDK described in the [README](../README.md#net-runtime-for-the-v040-development-branch),
+the pinned Node release, Docker, OpenSSL, and the repository's Playwright Chromium. Use `npm --prefix frontend ci`
+and, from `frontend/`, `npx --no-install playwright install chromium` if the frontend dependencies or browser are missing.
+On Ubuntu CI, the existing Playwright setup also installs the Linux browser libraries.
+
+```bash
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+```
+
+The first command runs four HTTPS checks and one authentication smoke test. The second runs the inventory browser suite.
+CI runs the smoke command before the backend regression gate so transitional backend failures do not prevent
+HTTPS verification.
+
+The runner generates a one-day CA and separate Kestrel and Vite certificates with `127.0.0.1` in their SANs.
+Both services bind to loopback. Chromium receives the CA in the preferences of a fresh persistent profile that
+is deleted after each test. Vite supplies the CA explicitly to its upstream HTTPS agent. Playwright's Node
+process receives the public CA for direct API requests used by the existing tests. TLS verification stays enabled.
+The Chromium profile preference is an implementation detail of the pinned browser. Repeat the smoke tests
+when upgrading Playwright or Chromium. This mechanism passed on macOS ARM64 and in the linked Ubuntu 24.04 smoke run. If a Chromium build stops honoring profile trust, an
+isolated Linux NSS database is an alternative to evaluate. Keep developer keychains and system trust untouched.
+
+After verifying the owned PostgreSQL container and database name, the runner applies the existing migrations
+with explicit `DealerSyncDbContext` and `DealerSyncIdentityDbContext` selections. A separate SQL query checks
+required domain and Identity tables. Direct API and proxied `/api/health` requests then confirm HTTPS readiness.
+The runner creates no employee accounts.
+
+The run directory sits outside the repository and CI artifact paths. It holds the CA, private keys, browser
+profiles, and the API's temporary home for Data Protection. The smoke command confirms an antiforgery request
+creates a key in that home. Browser traces, screenshots, and video are disabled for the smoke cases. The runner
+closes its process groups, removes its labelled tmpfs PostgreSQL container, and deletes its run directory.
+Normal exit, an assertion failure, and SIGINT were checked locally. Abrupt termination such as SIGKILL can
+prevent in-process cleanup.
+
+All four smoke cases passed locally. Chromium accepted the trusted chain, rejected it without the CA, and rejected
+a trusted issuer with a mismatched leaf SAN. Vite forwarded requests with the right CA and returned 502 when a
+second proxy used an unrelated CA. Chromium observed secure, HttpOnly, SameSite=Lax antiforgery cookies and
+the real API returned a correlated 401 for anonymous business access.
+
+The backend build and runtime verifier passed on SDK `10.0.405` with both shared runtimes at `10.0.16`.
+Both EF model checks and all 27 security tests passed. The full backend run had 160 passes and 86 failures
+from legacy HTTP fixtures. The frontend production build, ESLint, and application and E2E TypeScript checks
+passed. All 162 API client tests passed. All 32 existing browser cases ran over HTTPS and failed at the expected
+authentication boundary or in a workflow that depends on authorized responses. They retain their original assertions.
+No new GitHub Actions result is claimed.
+
+In 4C.4, adapt the backend and Playwright fixtures to sign in through the real API using disposable accounts,
+send paired CSRF headers on unsafe requests, and keep separate anonymous tests. Re-run the existing inventory
+and CSV assertions on that authenticated stack.
+
+## v0.4.0 Checkpoint 4C.1 authentication and CSRF foundation
+
+The API now requires HTTPS and authentication for business requests. The health endpoint responds without
+running cookie authentication, including when a session cookie is present. Over HTTPS, the antiforgery endpoint
+issues a cookie and request token without requiring sign-in. The application rejects all session tickets at this
+checkpoint. Positive authentication and antiforgery tests use ASP.NET Core TestServer, a test-only ticket
+validator and an ephemeral Data Protection provider.
+
+The new tests check route protection, the anonymous endpoint list, HTTPS enforcement, cookie attributes,
+structured errors, and log redaction. Invalid tokens block JSON, multipart, and empty-body PATCH requests before
+binding or writes. A valid form token without the header is rejected. Valid paired tokens reach the existing
+handlers in the test host. For the database failure case, the connection targets an unreachable loopback port.
+
+From the repository root, select the patched SDK and use synthetic configuration:
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+bash scripts/verify-runtime.sh
+dotnet test --no-build --filter FullyQualifiedName~ApiSecurityTests
+```
+
+Local results with SDK `10.0.405` and both shared runtimes at `10.0.16`:
+
+- The backend build and both EF pending-model checks passed. All 27 focused security tests passed.
+- The full backend run passed 160 of 246 tests. The 86 failures came from legacy HTTP API fixtures reaching
+  `https_required` before the handlers they were testing.
+- Frontend build, ESLint, and application and E2E TypeScript checks passed. All 162 client-only tests passed.
+- The isolated browser runner timed out polling reconciliation history over HTTP before Playwright started.
+  All 32 browser cases remain blocked by runner startup and the incomplete session lifecycle.
+- The runner removed its PostgreSQL container. Cleanup checks found no resources from the current runs.
+  An older stopped container was left in place.
+
+A disposable macOS ARM64 TLS probe used a one-day CA and a server certificate with loopback SANs.
+Node verified the connection when configured with that CA and rejected the chain with default trust.
+Chromium also rejected the untrusted chain with verification enabled. Trusting the chain inside an isolated
+Chromium test environment remains open on macOS and Ubuntu. No system trust settings were changed.
+
+Checkpoint 4C.1a addresses HTTPS and readiness as described above. The 4C.1 results are historical.
+
+## v0.4.0 Checkpoint 4B.3 runtime security baseline
+
+CI installs the SDK from `global.json`. After building the API, it runs `bash scripts/verify-runtime.sh`
+before the backend tests. The script builds a small probe and runs it with the API's Debug runtime configuration
+and dependency manifest. It checks both framework versions from the .NET host's resolved dependency paths.
+The probe starts without HTTP or database access. It checks stable versions numerically and requires .NET 10.0
+patch 16 or later. An installed patch alone does not satisfy this check if the host selects an older version.
+
+For local verification, use the [SDK setup in the README](../README.md#net-runtime-for-the-v040-development-branch).
+From the repository root, run the commands below with Docker and the pinned Node version available.
+The unreachable connection is a fallback. Testcontainers and the E2E runner supply disposable connections.
+
+```bash
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet tool restore
+dotnet build
+bash scripts/verify-runtime.sh
+for context in DealerSyncDbContext DealerSyncIdentityDbContext; do
+  dotnet ef migrations has-pending-model-changes --no-build --context "$context" \
+    --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+done
+dotnet test --no-build --verbosity quiet
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The local regression used a checksum-verified temporary Apple Silicon SDK `10.0.405`. Both shared frameworks
+resolved to `10.0.16`. With `10.0.12` and `10.0.16` installed side by side in a temporary host layout, the verifier
+passed the normal selection and failed when a test runtime configuration forced `10.0.12`.
+
+The backend build passed without warnings or errors. All 219 backend tests passed, including the 15 focused
+bootstrap and migration cases. Neither context had pending model changes. The frontend build, application and
+E2E TypeScript, and ESLint passed with Node `24.22.1` and npm `11.19.1`. Playwright passed 154 API client tests
+and 32 browser acceptance tests. Whitespace and owned-resource cleanup passed. These checks ran locally.
+
+## v0.4.0 Milestone 4 Checkpoint 4B.2
+
+Use the [bootstrap command](../README.md#create-the-first-administrator-on-the-v040-development-branch)
+only against an explicitly configured disposable database with both Identity migrations applied.
+Exit codes are `0` for creation, `1` for an operational failure, `2` for invalid input or missing terminal,
+and `3` for initialization already completed. The command has no log providers and reports fixed messages.
+Normal API startup does not run provisioning.
+
+Identity enforces a minimum password length of 15 without character-class rules. The command caps password
+input at 256 UTF-16 code units to bound terminal buffering and work before hashing. Use a generated password
+or a long passphrase and a password manager. Common-password screening is required in a later checkpoint.
+Failed-login lockout enforcement and sign-in throttling belong to 4C. Checkpoint 4B.2 does not authenticate requests.
+
+`AdministratorBootstrapTests` uses disposable PostgreSQL to check concurrent initialization, repeat attempts after
+account deletion, no seeding at normal API startup, password verification, role membership, and atomic rollback
+on user, role, and membership write failures. An Identity database at the previous migration is rejected without
+applying anything. Command tests check redirection, extra arguments, safe database failures, and suppression of
+exception details. A separate pseudo-terminal check ran the actual executable with synthetic credentials. It
+verified masked input at both prompts, exit on an unreachable loopback database, and absence of credential text
+or listener output. The successful account write was verified by the PostgreSQL integration suite.
+
+From the repository root, restore the repository tool and build with the test configuration below. The test suite
+supplies disposable connections. Generating SQL does not apply migrations.
+
+```bash
+dotnet tool restore
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+dotnet ef migrations script InitialIdentity AdministratorBootstrap --no-build \
+  --context DealerSyncIdentityDbContext --project backend/DealerSync.Infrastructure \
+  --startup-project backend/DealerSync.Api
+dotnet test --no-build --filter 'FullyQualifiedName~AdministratorBootstrap|FullyQualifiedName~IdentityMigrationTests|FullyQualifiedName~MigrationUpgradeTests'
+dotnet test --no-build --verbosity quiet
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The forward SQL creates the marker table with a primary key and a check limiting it to ID 1. It writes one row
+to the Identity migration history. The marker itself is inserted only after explicit bootstrap begins and is
+committed alongside the account and membership. Keep the table and its data when rolling the application forward
+or restoring a backup. The down migration drops the marker, so downgrading the schema can remove evidence of a
+completed bootstrap.
+
+Local verification passed with 219 backend tests, including 15 focused bootstrap and migration tests. Both EF contexts
+had no pending model changes. Frontend build, application and E2E TypeScript, and ESLint passed on Node `24.22.1`
+and npm `11.19.1`. Playwright passed 154 API client tests and 32 browser acceptance tests. Whitespace and
+owned-resource cleanup passed. These are local results.
+
+The verification host had SDK `10.0.401` and both `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` at
+`10.0.12`. Identity, EF Core, EF Design, and EF CLI use `10.0.16`, and the Npgsql EF provider uses `10.0.0`.
+See [4B.3](#v040-checkpoint-4b3-runtime-security-baseline) for the subsequent patched-runtime verification.
+
+## v0.4.0 Milestone 4 Checkpoint 4B.1
+
+`IdentityMigrationTests` applies the generated migration to two disposable PostgreSQL 17 databases, one empty
+and one populated using the full domain migration chain. The populated case compares mapping IDs, timestamps,
+verification flags, and reconciliation summaries across the migration. It checks case-insensitive Lightspeed
+uniqueness and confirms that two suppliers can still share a Shopify SKU. Both cases check separate migration
+histories, repeat the Identity migration, and verify that it seeds no accounts or roles.
+
+The tests use the same Identity registration as the API. They create a synthetic user without email and verify
+the password and role membership in a fresh service scope. They also verify that the user manager rejects a
+case-variant username and that the database rejects the same normalized username if manager validation is bypassed.
+The existing populated v0.2 domain upgrade test remains part of the suite.
+
+`Microsoft.AspNetCore.Identity.EntityFrameworkCore`, EF Core, EF Design, and the branch's EF CLI use `10.0.16`.
+The PostgreSQL provider stays on Npgsql EF Core `10.0.0`. Identity `10.0.16` is the patched version for
+[Microsoft's Identity advisory](https://github.com/dotnet/aspnetcore/security/advisories/GHSA-47j5-f64q-w7xc)
+and requires EF Core Relational `10.0.16` or later. The checkpoint does not enable passkeys or any other sign-in flow.
+
+From the repository root, generate SQL for review with a synthetic, unreachable connection. This does not execute
+the migration.
+
+```bash
+dotnet tool restore
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build
+dotnet ef migrations script --no-build --context DealerSyncIdentityDbContext \
+  --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+dotnet test --no-build --filter 'FullyQualifiedName~IdentityMigrationTests|FullyQualifiedName~MigrationUpgradeTests'
+```
+
+The SQL creates the `identity` schema, seven standard `AspNet*` tables, their constraints and indexes, and the
+independent history table. The only inserted row records the migration. See the [development migration commands](../README.md#apply-migrations-and-start-the-api).
+The browser runner selects the domain context explicitly. Its workflows do not use the Identity tables.
+
+Before any future deployment to a populated database, verify a backup by restoring it to a separate database,
+then review and apply the two migration targets explicitly. Keep both schemas and both histories in backups.
+Prefer leaving the additive Identity schema in place if a compatible application rollback is approved. The Identity
+down migration drops its tables and would destroy any account data they hold. Do not run it to troubleshoot a
+startup error. Check runtime patches separately before enabling authentication or staff access.
+
+Local 4B.1 validation passed: 207 backend tests, including both Identity migration cases and the existing
+populated v0.2 upgrade test. Neither context reported pending model changes. Frontend production build, application
+and E2E TypeScript, and ESLint passed with Node `24.22.1` and npm `11.19.1`. Playwright passed 154 API client tests
+and 32 browser acceptance tests. Whitespace and cleanup checks passed for this run's containers and processes.
+These are local results.
+
+4B.1 leaves the application loopback-only for isolated development. Login, sessions, provisioning, recovery, CSRF,
+MFA, and business authorization remain later work.
+
+## v0.4.0 Milestone 3 Checkpoint 3D
+
+Milestone 3 is committed through Checkpoint 3D at `95a9674`. The API contract and backend code were unchanged in 3D.
+
+`ApiError` retains its status/kind and existing constructor arguments, with optional validated `code` and `correlationId`.
+Its fourth constructor argument accepts metadata; unrecognized codes or invalid IDs are omitted. `requestJson` reads
+metadata separately from message selection, including for server errors. Network failures keep status 0 and no reference.
+A failed JSON parse keeps `invalid-response` and can retain a valid response-header reference. Successful parsed results
+do not create an error reference or add metadata to their response DTOs.
+
+### Supported status/code combinations
+
+| HTTP | Recognized codes |
+| --- | --- |
+| 400 | `request_invalid`, `csv_empty`, `csv_too_large`, `csv_file_type_invalid`, `csv_invalid`, `inventory_data_invalid`, `reconciliation_conflict`, `mapping_identifiers_required`, `mapping_identifier_too_long` |
+| 404 | `route_not_found`, `mapping_not_found`, `reconciliation_run_not_found` |
+| 405 | `method_not_allowed` |
+| 409 | `mapping_conflict` |
+| 413 | `request_too_large` |
+| 415 | `unsupported_media_type` |
+| 500 | `internal_error` |
+| 503 | `database_unavailable` |
+
+Codes must match the lowercase code format (letter first, then letters/digits/underscores, at most 64 characters) and
+appear in this exact status/code allowlist before reaching components. The actual HTTP status is authoritative, not a
+body field. Known pairs choose reviewed client text. Inventory validation can retain recognized field/row details, and
+mapping conflicts retain either reviewed conflict message; arbitrary server text is never accepted because a code is known.
+Unknown, malformed, or mismatched codes use the HTTP fallback and cannot downgrade into legacy message recognition.
+When `code` is absent, the existing allowlisted `{error: string}` reader remains available. JSON arrays, missing/non-string/
+empty/oversized `error` fields, malformed JSON, and HTML use safe fallbacks. HTTP 401/403 still have safe status messages;
+there are no authentication codes, login redirects, or authorization changes in this checkpoint.
+
+### References and React presentation
+
+References must be exactly 32 lowercase hexadecimal characters, matching the server's current format. Either a valid
+`X-Correlation-ID` header or a valid ID in a well-formed JSON error envelope can supply the reference. If both are present,
+they must agree exactly. An explicitly invalid source or disagreement suppresses the reference even if the other source
+is valid. A malformed object containing a body ID is not trusted. With no usable body ID, a valid header can identify an
+HTML/malformed-body failure. Code recognition and reference validation are independent: an unknown code still receives
+generic text, while a valid non-conflicting reference can help find its request in logs.
+
+`getApiErrorDisplay` builds a safe message/reference view model; the original string helper remains compatible.
+`ApiErrorNotice` is shared by mapping loading/refresh, creation/verification, dashboard history, and reconciliation.
+Its message remains an alert. A separately labeled read-only Error reference field selects the full ID on focus so staff
+can copy it using normal browser commands. There is no clipboard API, copy permission, truncation, or automatic clipboard
+write. Browser tests verify the exact value, read-only state, and full selection; they do not inspect the system clipboard.
+References disappear on recovery. Local validation strings and successful HTTP 200 export-blocking warnings retain their
+existing behavior. Successful parsed requests do not display their header IDs. A 200 response that fails JSON parsing is
+a client failure and may show its valid header reference.
+
+Loading, form values, manual retries, navigation, abort guards, and the reconciliation provider's invalidation are unchanged.
+Tests reuse the real duplicate-mapping workflow to check server header/body/UI agreement while retaining the prior approved
+result. Successful mapping changes still clear results. Malformed reconciliation responses clear approved downloads;
+only a fresh successful reconciliation restores them. Cancellation remains silent.
+
+### Final local validation
+
+`api-metadata.spec.ts` adds 87 client-level cases covering all 18 backend codes and wrong-status combinations, legacy
+messages, malformed/unknown metadata, reference sources/conflicts/formats (including a trailing newline), safe row details,
+header-only failures, constructor compatibility, and cancellation during server-body parsing. The existing 67 client tests
+also pass. Browser recovery tests were extended rather than duplicating workflows: coded 503/reference selection and real
+refresh, invalid/mismatched references on 401/403, malformed-success parsing/recovery, and a real 409 reference.
+
+Local results on 2026-10-29 used `90382d1` plus the uncommitted Checkpoint 3D changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Complete backend suite | 205 passed |
+| Frontend production build / application TypeScript | Passed |
+| ESLint / E2E TypeScript | Passed |
+| Client-level tests | 154 passed |
+| Browser acceptance tests | 32 passed |
+| Complete isolated Playwright run | 186 passed |
+| Whitespace, documentation checks, owned container/process cleanup | Passed |
+
+Final local checks passed; no new CI result is claimed. Test data and
+PostgreSQL remain disposable/synthetic; no dependencies, migrations, private inventory, or Shopify operations were added.
+
+The correlation format is a validation rule, not proof of authenticity or an access credential. HTTPS/same-origin trust
+and server-generated IDs remain part of the deployment design. Full runtime validation of successful DTO shapes is still
+outside this helper; a syntactically valid success response is not a schema guarantee. Session expiry and global identity
+invalidation remain later authentication work. Already-downloaded files cannot be revoked. Retention/access/collection/
+monitoring decisions from 3C remain open, and operational logs do not replace the later durable audit trail.
+
+## v0.4.0 Milestone 3 Checkpoint 3C
+
+The API uses `ILogger` and the built-in JSON console formatter. `DealerSync.Operations` is the application category;
+events include UTC timestamps and a scope containing only the server-generated correlation ID. The pipeline is
+correlation, request logging, exception handling, HTTPS redirection, then endpoints. Completion logging runs after the
+exception boundary returns, so handled failures have their final HTTP status. Timing uses monotonic `Stopwatch` elapsed
+time, not wall-clock subtraction.
+
+| Event ID / name | Meaning | Level |
+| --- | --- | --- |
+| 1000 `RequestCompleted` | Final application-pipeline status/outcome and duration | Information for success/cancellation; Warning for rejection; Error for failure/incomplete |
+| 1100 `ReconciliationCompleted` | Reconciliation request outcome, confirmed summary persistence, successful aggregate counts | Same outcome-based level |
+| 1101 `MappingCreationCompleted` | Mapping-creation request outcome and confirmed persistence | Same outcome-based level |
+| 1102 `MappingVerificationCompleted` | Verification request outcome and confirmed persistence | Same outcome-based level |
+| 1200 `ApprovedExportCompleted` | Export generation/decision only: `Generated`, `Blocked`, or `NotRequired` | Warning for blocked; Information otherwise |
+
+All events have fixed `EventName`, `Operation`, and `Outcome` values plus `CorrelationId`. Request events add
+`RouteTemplate`, `Method`, `StatusCode`, `ErrorCode`, and `DurationMs`. Operation events add `StatusCode`, `ErrorCode`,
+`PersistenceConfirmed`, `LightspeedItemCount`, `ShopifyItemCount`, and `UpdateCount`; counts are null on unsuccessful
+requests and on mapping operations. Export events add `ExportDisposition` and `UpdateCount`. Logger event IDs, levels,
+and static message templates are part of the catalogue. No dynamic exception text is a logging argument.
+
+`Succeeded` means the pipeline returned below HTTP 400 without an observed abort or incomplete failure; it does not prove
+browser receipt. `Rejected` is a handled HTTP 4xx. `Failed` is HTTP 5xx or a defensive boundary failure. `Cancelled` means
+the request-abort path was observed. `Incomplete` means an exception occurred after output started. Cancelled/incomplete
+requests can retain an observed status of 200; the outcome prevents that value being mistaken for successful delivery.
+The streaming test verifies this without inventing a 499 or replacing headers already sent.
+
+An export decision has independent semantics: a blocked export is `Rejected` while its successful reconciliation request
+remains HTTP 200/`Succeeded`, with diagnostics/counts and null CSV. `NotRequired` means zero approved updates, not a
+generated file. `Generated` proves generation only, never browser receipt or Shopify import. `PersistenceConfirmed`
+is set only after a save completes; it does not establish delivery or undo a committed write when later work fails.
+No failed/rejected mutation request receives a `Succeeded` mutation event, and no request is replayed.
+
+### Excluded data and framework diagnostics
+
+Never log bodies, CSV bytes, filenames, individual products or inventory quantities, SKUs, part numbers, handles/options,
+locations, credentials/connection strings, cookies, tokens, arbitrary headers, raw request URLs/query/route values,
+SQL/parameters, entities, exception messages, or stack traces. Application fields are constructed from an allowlist.
+Route templates and operation names are selected from fixed known routes; unmatched routes use `Unmatched`. Unsupported
+HTTP method tokens use `OTHER`. The error code comes from the existing response factory; responses are unchanged.
+
+`OperationalLogging.Configure` excludes these category families, including provider-specific/narrower configuration
+rules that could otherwise re-enable them:
+
+- ASP.NET Core hosting request diagnostics, routing, HTTP results, exception diagnostics, Kestrel, host filtering, and
+  HTTP logging; hosting lifetime output is also excluded because it prints listening URLs/content roots.
+- EF Core database commands/connections, update/query events, and change tracking.
+- Npgsql driver logs.
+
+These exclusions prevent raw request-path scopes, SQL/parameter output, and exception arguments entering providers.
+Built-in activity scope enrichment is disabled; only the reviewed application correlation scope is introduced here.
+Unrelated diagnostics such as HTTPS policy warnings and EF model/migration events remain available under their normal
+levels. No HTTP body logging or sensitive-data logging is enabled. This trades low-level transport/SQL diagnostics for
+safe correlated request and operation events. Do not re-enable excluded categories for dealership data without review.
+
+### Verification and operation
+
+`OperationalLoggingTests` adds 16 cases. The shared `LogCapture` inspects rendered messages, structured state, scopes,
+and exception arguments. Tests use synthetic markers in request headers/query/body/filenames, products, and injected
+exceptions; broad test logging exercises the actual EF conflict path and database failures. Another test proves excluded
+provider-specific overrides stay excluded while unrelated diagnostics still reach the provider. Tests cover 400/404/405/
+409/413/415/500/503, success, all export dispositions, correlation, nonnegative durations, failed mutations, cancellation,
+and incomplete responses. The existing real streaming test now also checks its final log outcome. Fault injection is
+isolated to tests; no production testing endpoint exists.
+
+Local validation on 2026-10-29 used `92301c8` plus uncommitted Checkpoint 3C changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Complete backend suite | 205 passed |
+| Frontend build/application types, ESLint, E2E types | Passed |
+| Playwright client-level tests | 67 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Combined isolated Playwright run | 99 passed |
+| Whitespace / owned container and process cleanup | Passed |
+
+The first focused run passed 22 logging/outage cases. Test analyzer warnings and a missing logging namespace import in
+the expanded streaming test were corrected before the final clean build. No new CI run is claimed. The runner removed
+its own PostgreSQL container without removing volumes. A pre-existing unrelated E2E container was left untouched.
+Use the existing root verification commands below, with pinned tools and Docker; databases and inventory remain synthetic.
+
+These are operational logs, not the durable audit trail planned for Milestone 6. There is no external sink or database
+log table. Owners still need to approve retention/deletion periods, local collection and disk limits, access permissions,
+monitoring thresholds, and who investigates failures. Raising the application minimum level suppresses lower-level events.
+Future providers, code changes, or separate tracing/EventSource collection need review; ILogger filters do not govern
+external telemetry. Rejections before this pipeline may have no application completion event. Already-sent bytes cannot
+be recalled, and client cancellation cannot undo a committed write. Correlation presentation remains Checkpoint 3D.
+
+## v0.4.0 Milestone 3 Checkpoint 3B
+
+The request pipeline runs correlation first, then `ApiExceptionMiddleware`, then HTTPS redirection and the endpoints.
+Binding failures throw into that boundary in every environment. Empty framework error responses are normalized where
+the application can still write a body. The handler does not re-execute requests or retry writes.
+
+Known input failures now have explicit types: `CsvInputException`, `InventoryValidationException`, and
+`ShopifyExportValidationException`. Matching/export conditions and calculations are unchanged; only their expected
+exception types changed. The API no longer catches arbitrary format/operation exceptions as HTTP 400. Importers retain
+their existing internal diagnostics for non-HTTP callers and provide a separately reviewed public message. HTTP quantity
+errors include only the field and CSV row, never the uploaded value or identifier. Internal diagnostic messages must not
+be passed to operational logs.
+
+| Failure | HTTP/code behavior |
+| --- | --- |
+| Known CSV validation | 400 with the existing CSV/inventory code and reviewed text |
+| Known inventory conflict | Existing 400 `reconciliation_conflict` |
+| Unexpected format, operation, or application exception | 500 `internal_error` with fixed safe text |
+| Recognized database outage/wrappers | Existing 503 `database_unavailable` |
+| Invalid JSON, missing form field, invalid bound query | 400 `request_invalid` |
+| Unsupported media type | 415 `unsupported_media_type` |
+| Application-handled request-size rejection | 413 `request_too_large` |
+| Unmatched route / unsupported method | 404 `route_not_found` / 405 `method_not_allowed`; retain Allow |
+| Expected cancellation/disconnect | Abort without generating an error payload |
+| Failure after the response starts | Abort; do not replace status or append JSON |
+
+Known export validation failures still return successful reconciliation diagnostics, counts, and a null approved CSV.
+Their warnings use reviewed text; an unknown typed warning gets a generic warning. Unexpected exporter failures propagate
+to the HTTP 500 boundary. No CSV identity, quantity, header, or whole-file blocking rule changed.
+
+`ExceptionBoundaryTests` adds 23 cases: sensitive quantity values in both sources, missing SKU, malformed CSV, JSON and
+multipart binding, unsupported content/methods, correlation consistency, unexpected failures in Testing and Development,
+and an uncancelled operation-cancellation exception treated as a failure. Tests replace only test database dependencies
+for injected faults. No production fault endpoints exist. Component tests verify abort behavior for cancelled IO/operation
+exceptions and already-started responses. A TestServer streaming test reads the sent prefix, then releases an exception
+and requires an incomplete transfer with no appended error JSON. Existing API tests retain HTTP 200 export blocking,
+diagnostics, approval counts, and null CSV. Exact exception assertions now verify the explicit validation types.
+
+The frontend recognizes the new safe quantity/option-alias messages and retains compatibility with the older messages.
+Three new client tests cover that recognition. Browser/API expectations intentionally stop requiring uploaded identifiers
+in HTTP quantity errors; the tests now require row information and absence of the identifiers.
+
+Local verification on 2026-10-29, using `ebd8f93` plus the uncommitted Checkpoint 3B changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Complete backend suite | 189 passed |
+| Frontend production build / application TypeScript | Passed |
+| ESLint and E2E TypeScript | Passed |
+| Playwright client-level tests | 67 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Combined isolated Playwright run | 99 passed |
+| Whitespace / owned container and process cleanup | Passed |
+
+The first build found a missing namespace import. The first full backend run found two old assertions requiring a SKU
+in the response; they now require the row and reject the SKU. Deprecated streaming-test host construction was replaced.
+Final build and suites passed after the export catch was also narrowed. No new CI result is claimed.
+
+Use the existing commands below with pinned tools and Docker. Backend verification used Testing configuration and an
+unreachable synthetic startup connection; fixtures provided disposable databases. No development data, migrations on an
+existing database, dependency additions, Shopify operations, or Docker volume removal were involved.
+
+A handler cannot retract bytes already sent; clients must reject incomplete transfers. Host/proxy/server rejections before
+the application pipeline can remain outside this JSON contract. Structured operational logging/redaction remains 3C,
+and frontend correlation/code presentation remains 3D. This checkpoint does not promise that every framework/driver log
+is sanitized, or complete Milestone 3 or v0.4.0.
+
+## v0.4.0 Milestone 3 Checkpoint 3A
+
+Explicit endpoint errors and the existing database-outage response now retain `error` and add `code` and `correlationId`.
+`ApiErrorCodes` defines 12 codes; `ApiErrors` creates JSON responses. The correlation middleware generates a fresh opaque
+32-character hexadecimal ID per request and sets `X-Correlation-ID` at response start, including after the existing
+outage handler clears the response. Client-supplied IDs are ignored. Successful bodies and CSV bytes have no added fields.
+
+`ApiErrorContractTests` adds 15 backend cases covering validation, missing mappings/history, duplicate mappings, legacy
+`error`-only deserialization, JSON content type, correlation consistency/uniqueness, and ignored incoming headers.
+A test-only EF save interceptor holds two concurrent creates until both pre-insert lookups finish, exercising the real
+PostgreSQL uniqueness-race branch. Both conflict paths keep their distinct messages and share `mapping_conflict`.
+The three existing outage cases additionally check the code and matching header/body IDs.
+
+CSV validation text is unchanged. All current `FormatException` responses use the coarse `inventory_data_invalid` code;
+this does not claim every format error is an invalid quantity. Mapping GET now returns the same missing-mapping message
+as verification, with its existing HTTP 404. Three browser response assertions permit the additive fields while still
+checking the original `error` text. Frontend production code is unchanged and ignores the new metadata.
+
+Local validation on 2026-10-29 used `0b233f6` plus the uncommitted Checkpoint 3A changes:
+
+| Check | Result |
+| --- | --- |
+| Backend build | Passed, zero warnings/errors |
+| Focused contract/outage tests | 22 passed |
+| Complete backend suite, including migration/export safeguards | 166 passed |
+| Playwright client-level tests | 64 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Frontend build/application types, ESLint, E2E types | Passed |
+| Whitespace and disposable cleanup | Passed |
+
+The complete Playwright run passed 96 tests. The runner removed its own PostgreSQL container without removing volumes;
+post-run checks confirmed its container and isolated test servers were absent. No new CI result is claimed. Backend runs
+used Testing configuration with an unreachable synthetic startup connection; integration fixtures supplied their own
+disposable databases. The existing validation commands below still apply.
+
+This checkpoint does not normalize framework binding/routing failures or add an unexpected-exception handler. Requests
+rejected before correlation middleware may lack its header. Nested export-blocking warnings remain part of HTTP 200
+responses, with their existing null CSV and diagnostics. CSV-message sanitization, structured operational logs, and
+frontend code/correlation interpretation remain later checkpoints. Correlation is not an authentication token or proof
+of an audit event. These changes do not complete Milestone 3 or v0.4.0.
+
+## v0.4.0 Milestone 2: shared frontend errors and recovery
+
+Checkpoint 2A introduced `ApiError` kinds, `requestJson<T>`, and safe message selection. Checkpoint 2B routed the existing
+API clients through that helper. Checkpoint 2C uses `getApiErrorMessage` in mapping loading/refresh, history loading,
+mapping creation/verification, and reconciliation. Known API errors retain reviewed messages; unexpected caught values
+use operation-specific fallbacks. Intentional cancellation does not display an alert. The local verification-confirmation
+warning is explicit UI logic, so it does not depend on displaying an arbitrary exception message.
+
+`frontend/e2e/api-client.spec.ts` contains 64 client-level tests using stubbed fetch responses in a Node worker.
+They do not launch a browser or connect to PostgreSQL. They cover supported HTTP statuses/messages, unsafe and malformed
+responses, network failures, cancellation, JSON/multipart requests, and the migrated public functions. A successful JSON
+parse is not full runtime validation of every response DTO.
+
+`frontend/e2e/api-errors.spec.ts` adds eight real-browser tests:
+
+- Mapping-list HTTP 503 followed by a successful Refresh.
+- Mapping-creation network failure with retained form values, followed by one manual retry and persisted creation.
+- Mapping-verification HTTP 503 followed by one manual retry and persisted verification.
+- Separate HTTP 401 and 403 cases with safe messages, no login redirect, and successful refresh recovery.
+- Separate HTML HTTP 400 and malformed successful JSON reconciliation cases. Previous approved downloads stay absent
+  after failure; the same selected files can produce a fresh approval through the real API.
+- Dashboard history HTTP 503 followed by successful recovery through sidebar re-entry.
+
+Failures are injected at the browser boundary; recovery uses the real React/API/disposable PostgreSQL stack. Unexpected
+response bodies carry synthetic sensitive markers that must not appear in the UI. Write tests count attempts and confirm
+that retrying is a user action. Mapping-list interception stays active until explicit removal, including React StrictMode's
+initial effect replay. Tests use response waits and retrying assertions, without arbitrary sleeps.
+
+Existing tests retain recognized CSV validation, real mapping conflicts, rejected-creation state preservation,
+successful-mutation invalidation, approved zero, CSV downloads, and delayed-response protection. The navigation-cancellation
+regression also checks that returning to reconciliation shows neither an obsolete approved download nor an error alert.
+No provider, backend approval rule, or inventory export contract changed in this checkpoint.
+
+Verification on 2026-10-29, against local parent commit `4a06f77` plus the uncommitted Checkpoint 2C changes:
+
+| Check | Result |
+| --- | --- |
+| Frontend production build / application TypeScript | Passed |
+| ESLint | Passed |
+| E2E TypeScript | Passed |
+| Playwright client-level tests | 64 passed |
+| Playwright browser acceptance tests | 32 passed |
+| Combined isolated run | 96 passed on the first run |
+| Git whitespace checks | Passed |
+| Isolated stack cleanup | Runner removed its own PostgreSQL container without removing volumes; post-run checks found no owned container or isolated test servers |
+
+These are local results, not evidence of a new CI run or a v0.4.0 release. Backend tests were not rerun: there are no backend
+changes. The published v0.3.0 backend baseline remains historical evidence.
+
+With the pinned Node version, existing dependencies/browser installation, .NET tools, and Docker available, run from the
+repository root:
+
+```bash
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The E2E command creates and removes its disposable stack. It does not use development inventory or the development
+database. No new dependencies, authentication flow, automatic write retry, or Shopify operation is involved. The dashboard
+recovers through page re-entry; it has no new Retry control. A lost mutation response does not establish whether the server
+saved the change. Reconcile again after uncertain mapping operations. Cross-tab/external changes, server-side revisions,
+and authentication lifecycle handling remain later work. Do not treat client cancellation as undoing server processing.
 
 ## Supplier safety coverage
 
@@ -53,7 +823,7 @@ The stale-creation regression was run before changing production code. After cor
 
 The workflow helpers navigate through sidebar links after the first page load. `uploadInventoryOnPage` selects files without reloading React, while existing tests retain `uploadInventory` and its initial navigation. Reloading would clear the provider and conceal the regression. Assertions inspect empty results before file selection, since selecting a file also clears old results. Network-response waits and retrying UI assertions synchronize the tests; there are no arbitrary delays.
 
-Clearing results after a successful mapping change is conservative: the user must upload again even if another product was changed. This avoids presenting an old approval as current without adding result-version tracking. These initial tests cover completed requests in one browser context. The reliability tests below extend coverage to a mapping saved during reconciliation. Cross-tab invalidation and broad mapping error recovery remain outside coverage. They also cannot establish that real-world identifiers describe the same product; staff must confirm that before verification.
+Clearing results after a successful mapping change is conservative: the user must upload again even if another product was changed. This avoids presenting an old approval as current without adding result-version tracking. These initial tests cover completed requests in one browser context. The reliability tests below extend coverage to a mapping saved during reconciliation. At that checkpoint, cross-tab invalidation and broad mapping error recovery remained outside coverage; the v0.4.0 cases above add focused mapping recovery checks. They also cannot establish that real-world identifiers describe the same product; staff must confirm that before verification.
 
 ## Milestone 2: recovery, stale results, and local safety
 
@@ -172,7 +942,7 @@ Assertions check the backend summary and per-product contract, rendered quantiti
 ## Requirements
 
 - macOS or Linux, with Node `24.22.1` from `.node-version` (bundled npm `11.19.1`).
-- .NET SDK `10.0.401` (same-feature-band patches allowed by `global.json`). Run `dotnet tool restore` at the root for EF CLI `10.0.12`, then confirm `dotnet ef --version`.
+- .NET SDK selected by the checkout’s `global.json` (`10.0.405` for 4B.3 and `10.0.401` for v0.3.0, with same-feature-band patch roll-forward). Run `dotnet tool restore` at the root for the checked-out branch, then confirm `dotnet ef --version`. Checkpoint 4B.1 uses `10.0.16`; the v0.3.0 tag uses `10.0.12`.
 - A running Docker daemon. The first run may download `postgres:17`.
 - Frontend dependencies and Playwright's Chromium browser.
 
@@ -272,9 +1042,8 @@ test-server processes. No broad Docker cleanup or volume deletion is performed.
 Official Actions are pinned to immutable commits with release comments: checkout `v7.0.1`, setup-dotnet `v6.0.0`,
 setup-node `v7.1.0`, and upload-artifact `v7.0.2`. Pins were resolved from their official release tags. The workflow has
 read-only repository permissions, disables persisted checkout credentials and automatic npm caching, and uses no
-repository secrets. It avoids `pull_request_target`. Always-run artifact upload retains backend TRX, browser HTML
-reports, failure traces/screenshots, and the E2E log for seven days. These artifacts contain only synthetic test data;
-never add real exports or connection files to the artifact paths. Dependency and browser downloads still require network
+repository secrets. It avoids `pull_request_target`. Always-run artifact upload retains only the browser test names, source locations, and outcomes for seven days.
+Raw backend and browser reports stay out of the upload. Dependency and browser downloads still require network
 access. Scheduled dependency/action updates are not part of this milestone.
 
 The [README startup workflow](../README.md#getting-started-locally) was exercised with a disposable database, explicit
@@ -349,15 +1118,8 @@ Step 3A validation passed all 14 browser tests and 104 existing backend tests, t
 
 Step 2B validation passed all 12 browser tests and 104 existing backend tests, the frontend production build, lint, and test TypeScript checks. `git diff --check` passed. The production build used the environment-file-disabled command below. The runner removed its owned PostgreSQL container, and a separate label-based Docker check found no remaining E2E containers. Application code and existing backend tests were unchanged.
 
-The terminal reports the test result. Playwright saves its HTML report under `frontend/playwright-report/`. Failed tests also retain a trace and screenshot under `frontend/test-results/`. Both directories are ignored by Git.
-
-From `frontend/`, open the report with:
-
-```bash
-npx playwright show-report
-```
-
-On a fresh database, EF Core can log an initial failed query for the migration-history table before creating it and completing the migrations. The HTTP-only test API can also log that no HTTPS redirect port is configured. Neither warning means the browser tests failed; migration commands, readiness checks, and browser assertions must still succeed.
+The terminal reports test outcomes and source locations. For authenticated runs, the runner discards browser
+output and retains the safe summary described in [4C.4](#v040-checkpoint-4c4-authenticated-regression).
 
 The runner returns a nonzero exit code for startup, migration, test, or cleanup failures. Logs from the API and Vite remain visible in the terminal. A cleanup failure prints the exact test container name for investigation.
 

@@ -28,13 +28,14 @@ public class ShopifyCsvImporter
 
         var headers = csv.HeaderRecord ?? [];
         if (headers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != headers.Length)
-            throw new FormatException("Duplicate Shopify CSV headers are ambiguous.");
+            throw new CsvInputException("Duplicate Shopify CSV headers are ambiguous.", "Duplicate Shopify CSV headers are ambiguous.");
 
         string? Optional(string name, string? alternative = null)
         {
             var present = headers.Where(header => header == name || header == alternative).ToList();
             if (present.Count > 1)
-                throw new FormatException($"Ambiguous Shopify CSV column '{name}'.");
+                throw new CsvInputException($"Ambiguous Shopify CSV column '{name}'.",
+                    "Shopify CSV contains conflicting option column aliases. Keep only one header for each field.");
             return present.Count == 0 ? null : csv.GetField(present[0]);
         }
 
@@ -43,7 +44,8 @@ public class ShopifyCsvImporter
             var sku = csv.GetField("SKU");
 
             if (string.IsNullOrWhiteSpace(sku))
-                throw new FormatException($"A Shopify SKU is required at CSV row {csv.Parser.Row}.");
+                throw new CsvInputException($"A Shopify SKU is required at CSV row {csv.Parser.Row}.",
+                    $"A Shopify SKU is required at CSV row {csv.Parser.Row}.");
 
             var quantityText = csv.GetField("On hand (current)");
 
@@ -53,9 +55,10 @@ public class ShopifyCsvImporter
                     CultureInfo.InvariantCulture,
                     out var quantity))
             {
-                throw new FormatException(
+                throw new CsvInputException(
                     $"Invalid quantity '{quantityText}' for SKU " +
-                    $"'{sku}' at CSV row {csv.Parser.Row}.");
+                    $"'{sku}' at CSV row {csv.Parser.Row}.",
+                    $"Invalid quantity for SKU at CSV row {csv.Parser.Row}. Enter a whole number within the supported range.");
             }
 
             records.Add(new ShopifyInventoryItem

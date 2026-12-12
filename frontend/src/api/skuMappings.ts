@@ -1,4 +1,4 @@
-import {ApiError, apiGet} from "./client";
+import {apiGet, requestJson} from "./client";
 
 import type {
     SkuMapping,
@@ -15,29 +15,10 @@ export async function getSkuMapping(
     return apiGet<SkuMapping>(`/api/sku-mappings/${encodeURIComponent(id)}`);
 }
 
-async function readApiError(response: Response): Promise<string> {
-    try {
-        const body: unknown = await response.json();
-
-        if (
-            typeof body === "object" &&
-            body !== null &&
-            "error" in body &&
-            typeof body.error === "string"
-        ) {
-            return body.error;
-        }
-    } catch {
-        // The API may return an empty or non-JSON error response.
-    }
-
-    return `Request failed (${response.status})`;
-}
-
 export async function createSkuMapping(
     request: CreateSkuMappingRequest
 ): Promise<SkuMapping> {
-    const response = await fetch("/api/sku-mappings", {
+    return requestJson<SkuMapping>("/api/sku-mappings", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -45,21 +26,12 @@ export async function createSkuMapping(
         },
         body: JSON.stringify(request),
     });
-
-    if (!response.ok) {
-        throw new ApiError(
-            response.status,
-            await readApiError(response)
-        );
-    }
-
-    return (await response.json()) as SkuMapping;
 }
 
 export async function verifySkuMapping(
     id: string
 ): Promise<SkuMapping> {
-    const response = await fetch(
+    return requestJson<SkuMapping>(
         `/api/sku-mappings/${encodeURIComponent(id)}/verify`,
         {
             method: "PATCH",
@@ -68,13 +40,4 @@ export async function verifySkuMapping(
             },
         }
     );
-
-    if (!response.ok) {
-        throw new ApiError(
-            response.status,
-            await readApiError(response)
-        );
-    }
-
-    return (await response.json()) as SkuMapping;
 }

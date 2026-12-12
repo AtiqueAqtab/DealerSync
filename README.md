@@ -498,6 +498,35 @@ dotnet build
 npm --prefix frontend ci
 ```
 
+### .NET runtime for the v0.4.0 development branch
+
+The tools table above applies to the published v0.3.0 tag. The v0.4.0 development branch uses SDK `10.0.405`
+or a later patch in the `10.0.4xx` feature band. SDK `10.0.405` includes both required shared frameworks at
+`10.0.16`. DealerSync remains on `net10.0`. See the [Microsoft release notes](https://github.com/dotnet/dotnet/releases/tag/v10.0.405)
+and [CVE-2026-136581 advisory](https://github.com/advisories/GHSA-47j5-f64q-w7xc).
+
+On an Apple Silicon Mac, download the Arm64 SDK archive for `10.0.405` from the
+[official .NET download page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Compare
+`shasum -a 512 ~/Downloads/dotnet-sdk-10.0.405-osx-arm64.tar.gz` with Microsoft's published checksum before
+extracting it. From the development branch's repository root, run:
+
+```bash
+mkdir -p "$HOME/.dotnet/dealersync-10.0.405"
+tar -xzf "$HOME/Downloads/dotnet-sdk-10.0.405-osx-arm64.tar.gz" -C "$HOME/.dotnet/dealersync-10.0.405"
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+dotnet --version
+dotnet --list-runtimes
+dotnet tool restore
+dotnet build
+bash scripts/verify-runtime.sh
+```
+
+The exports apply to the current shell. The verifier reports the versions selected for the API. Both
+`Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` must resolve to stable `10.0.16` or later .NET 10
+patches. This baseline applies to development and CI. Authentication and staff access remain pending.
+
 ### Database configuration and startup
 
 Create an ignored `.env` at the repository root. Set `POSTGRES_PASSWORD` to a long random local password; do not use
@@ -562,6 +591,65 @@ curl --fail --silent --output /dev/null http://127.0.0.1:5233/api/sku-mappings
 
 `/api/health` is liveness only: it can return 200 while PostgreSQL is unavailable. Its legacy version field is not a
 release-readiness signal. Development additionally exposes OpenAPI; Testing does not load development user secrets.
+
+For the v0.4.0 development branch with Checkpoint 4B.1, select each context explicitly. Use these commands only with
+a reviewed, disposable local development database. Run from the repository root after restoring the branch's EF
+tool (`10.0.16`) and configuring its connection as above:
+
+```bash
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
+dotnet ef database update --context DealerSyncDbContext \
+  --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
+dotnet ef database update --context DealerSyncIdentityDbContext \
+  --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+```
+
+The tagged v0.3.0 instructions above still use its original tool and single context. On the development branch,
+the domain history stays in `public` and Identity records migrations in `identity.__EFMigrationsHistory`.
+The initial Identity migration creates empty tables. Keep this build on loopback and use synthetic data.
+See [4B.1 migration verification](docs/TESTING.md#v040-milestone-4-checkpoint-4b1) for upgrade and recovery details.
+
+### Create the first administrator on the v0.4.0 development branch
+
+On the application host, configure the connection to a disposable development database and apply both context
+migrations above. From the repository root, run:
+
+```bash
+DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development \
+dotnet run --project backend/DealerSync.Api --no-launch-profile -- bootstrap-admin local-admin
+```
+
+Use an interactive terminal. The command prompts twice and masks each password character. Use a named account
+and a strong passphrase between 15 and 256 UTF-16 code units. The username can contain 1–256 characters from
+Identity's default set: ASCII letters and digits, plus `-._@+`. Use a name that does not start with a hyphen. An email address is optional. Keep the password out of arguments,
+environment variables, and terminal recording.
+
+A successful run creates the account and assigns the `Administrator` role. Further attempts against the same
+database are rejected even if the account is later deleted or disabled. The command exits without serving HTTP
+or applying migrations. See [bootstrap checks and recovery limits](docs/TESTING.md#v040-milestone-4-checkpoint-4b2).
+The v0.4.0 branch requires HTTPS and a valid server-side session for business endpoints. Checkpoint 4C.3
+provides login, session status, and logout through the API. React sign-in and staff rollout remain later work.
+The HTTP instructions above apply to the published v0.3.0 tag.
+
+The Identity migration adds session storage and a nullable account disablement timestamp. Apply it explicitly
+using `DealerSyncIdentityDbContext` on a reviewed disposable target. Session settings are read at startup.
+The defaults are 30 minutes idle and 12 hours absolute. For a disposable local setup, override them through
+`StaffSessions__IdleTimeout` and `StaffSessions__AbsoluteLifetime` using .NET time-span values such as
+`00:30:00` and `12:00:00`. See [session behavior and migration checks](docs/TESTING.md#v040-checkpoint-4c2-persistent-revocable-sessions).
+
+With the patched SDK, pinned Node, Docker, OpenSSL, and Playwright Chromium available, run the isolated HTTPS
+smoke and authenticated inventory suites from the repository root:
+
+```bash
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+```
+
+The runner creates its own database, synthetic staff account, and certificate trust. See the
+[authenticated test setup](docs/TESTING.md#v040-checkpoint-4c4-authenticated-regression) for fixture behavior,
+artifact handling, and verification commands.
 
 ### Start the frontend and try synthetic inventory
 

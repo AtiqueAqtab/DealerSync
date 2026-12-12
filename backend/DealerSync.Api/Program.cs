@@ -1,14 +1,29 @@
+using DealerSync.Api.Commands;
+using DealerSync.Api.Logging;
+using DealerSync.Api.Errors;
+using DealerSync.Api.Middleware;
 using DealerSync.Api.Endpoints;
+using DealerSync.Api.Security;
+using Microsoft.AspNetCore.Routing;
 using DealerSync.Core.Services;
 using DealerSync.Infrastructure.Importers;
 using DealerSync.Infrastructure.Exporters;
 using DealerSync.Infrastructure.Persistence;
+using DealerSync.Infrastructure.Persistence.Identity;
 using DealerSync.Infrastructure.Persistence.Repositories;
 using DealerSync.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
+
+if (args is ["bootstrap-admin", ..])
+{
+    Environment.ExitCode = await AdministratorBootstrapCommand.RunAsync(args);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddJsonConsole();
+OperationalLogging.Configure(builder.Services);
+builder.Services.AddApiSecurity(builder.Configuration);
 
 // Configure PostgreSQL database
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -17,9 +32,12 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 builder.Services.AddDbContext<DealerSyncDbContext>(options =>
     options.UseNpgsql(connectionString));
+builder.Services.AddDealerSyncIdentityPersistence(connectionString);
 
 // OpenAPI documentation
 builder.Services.AddOpenApi();
+// Binding exceptions must pass through the safe boundary in every environment.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
 
 // Register dependencies
 builder.Services.AddTransient<LightspeedCsvImporter>();
@@ -34,30 +52,40 @@ builder.Services.AddTransient<ShopifyInventoryCsvExporter>();
 var app = builder.Build();
 
 // Configure HTTP pipeline
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment()) app.MapOpenApi().RequireAuthorization();
+app.UseRouting();
 
-app.UseHttpsRedirection();
+app.UseMiddleware<RequestCorrelationMiddleware>();
+app.UseMiddleware<RequestLoggingMiddleware>();
+app.UseMiddleware<ApiExceptionMiddleware>();
+// Keep liveness inside the logging/error boundary and outside cookie authentication.
+app.MapWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName
+    == HealthEndpoints.EndpointName, health =>
+    health.Run(context => context.GetEndpoint()!.RequestDelegate!(context)));
 
-// Database outages must never expose driver details or produce partial approvals.
 app.Use(async (context, next) =>
 {
-    try { await next(context); }
-    catch (Exception error) when (!context.Response.HasStarted &&
-        (error is NpgsqlException || error is DbUpdateException {InnerException: NpgsqlException} ||
-         error is InvalidOperationException {InnerException: NpgsqlException}))
+    context.Response.Headers.CacheControl = "no-store";
+    if (!context.Request.IsHttps)
     {
-        app.Logger.LogWarning("Database operation failed; no result was returned.");
-        context.Response.Clear();
-        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        await context.Response.WriteAsJsonAsync(new
-        {
-            error = "Database unavailable. Check the local database connection and migrations, then try again."
-        });
+        await ApiErrors.Create(context, 400, ApiErrorCodes.HttpsRequired,
+            "Use HTTPS to access this API endpoint.").ExecuteAsync(context);
+        return;
     }
+
+    await next(context);
 });
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.UseMiddleware<ApiAntiforgeryMiddleware>();
+app.Use(LoginAdmission.InvokeAsync);
+app.UseMiddleware<SessionActivityMiddleware>();
 
 // Register API endpoints
 app.MapHealthEndpoints();
+app.MapAntiforgeryEndpoint();
+app.MapAuthEndpoints();
 app.MapReconciliationEndpoints();
 app.MapSkuMappingEndpoints();
 

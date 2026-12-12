@@ -2,16 +2,16 @@ import type {Page, Response} from '@playwright/test';
 import {test, expect, createSupplierMapping, reconcileSuppliers, uploadInventory} from './support';
 import {downloadDiagnostics} from './diagnostics';
 
-async function expectRejectedUpload(page: Page, response: Response, error: string) {
+async function expectRejectedUpload(page: Page, response: Response, error: string, displayError = error) {
     expect(response.status()).toBe(400);
-    expect(await response.json()).toEqual({error});
-    await expect(page.getByRole('alert')).toContainText(error);
+    expect(await response.json()).toMatchObject({error});
+    await expect(page.getByRole('alert')).toHaveText(displayError);
     await expect(page.getByRole('heading', {name: 'Reconciliation Results', exact: true})).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Download Diagnostics CSV', exact: true})).toHaveCount(0);
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
 }
 
-test('a negative supplier blocks approval even when the calculated sum is positive', async ({page, request, inventory}) => {
+test('a negative supplier blocks approval even when the calculated sum is positive', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await createSupplierMapping(request, inventory.supplierB, inventory.shopifySku, true);
     const result = await reconcileSuppliers(page, inventory, 'lightspeed-negative.csv');
@@ -52,7 +52,7 @@ test('a negative supplier blocks approval even when the calculated sum is positi
     await expect(page.getByText('No inventory records match your search or filter.')).toBeVisible();
 });
 
-test('an approved zero remains zero in the API, results, approved filter, and CSV', async ({page, request, inventory}) => {
+test('an approved zero remains zero in the API, results, approved filter, and CSV', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     const result = await reconcileSuppliers(page, inventory, 'lightspeed-zero.csv', 'shopify-zero.csv');
     expect(result.summary.inventoryUpdatesGenerated).toBe(1);
@@ -100,11 +100,14 @@ for (const input of invalidInputs) {
         });
         const identifier = input.source === 'lightspeed' ? 'part number' : 'SKU';
         await expectRejectedUpload(page, response,
-            `Invalid quantity '${input.value}' for ${identifier} '${inventory.shopifySku}' at CSV row 2.`);
+            `Invalid quantity for ${identifier} at CSV row 2. Enter a whole number within the supported range.`,
+            `Invalid quantity for ${identifier} at CSV row 2. Enter a whole number within the supported range.`);
+        // Neither the API response nor its displayed message should reflect identifiers.
+        await expect(page.getByRole('alert')).not.toContainText(inventory.shopifySku);
     });
 }
 
-test('individually valid supplier quantities cannot overflow into an approved update', async ({page, request, inventory}) => {
+test('individually valid supplier quantities cannot overflow into an approved update', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await createSupplierMapping(request, inventory.supplierB, inventory.shopifySku, true);
     const response = await uploadInventory(page, inventory, 'lightspeed-overflow.csv');

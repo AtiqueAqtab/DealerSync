@@ -1,3 +1,4 @@
+import {getApiErrorDisplay, type ApiErrorDisplay} from "../api/client";
 import {useCallback, useEffect, useState} from "react";
 
 import {getSkuMappings} from "../api/skuMappings";
@@ -7,7 +8,7 @@ import type {SkuMapping} from "../types/skuMapping";
 export function useSkuMappings() {
     const [mappings, setMappings] = useState<SkuMapping[]>([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | ApiErrorDisplay | null>(null);
 
     const refreshMappings = useCallback(async () => {
         setLoading(true);
@@ -17,10 +18,9 @@ export function useSkuMappings() {
             const data = await getSkuMappings();
             setMappings(data);
         } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") return;
             setError(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to load SKU mappings."
+                getApiErrorDisplay(err, "Unable to load SKU mappings. Refresh and try again.")
             );
         } finally {
             setLoading(false);
@@ -39,11 +39,10 @@ export function useSkuMappings() {
                     setError(null);
                 }
             } catch (err) {
+                if (err instanceof Error && err.name === "AbortError") return;
                 if (!cancelled) {
                     setError(
-                        err instanceof Error
-                            ? err.message
-                            : "Unable to load SKU mappings."
+                        getApiErrorDisplay(err, "Unable to load SKU mappings. Refresh and try again.")
                     );
                 }
             } finally {

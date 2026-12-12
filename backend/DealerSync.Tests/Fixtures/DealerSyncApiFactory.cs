@@ -1,3 +1,6 @@
+using DealerSync.Infrastructure.Persistence.Identity;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using DealerSync.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -13,11 +16,16 @@ public class DealerSyncApiFactory :
     WebApplicationFactory<Program>,
     IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres =
-        new PostgreSqlBuilder("postgres:17")
-            .WithDatabase("dealersync_test")
+    private readonly string _database = "dealersync_test_" + Guid.NewGuid().ToString("N");
+    private readonly PostgreSqlContainer _postgres;
+
+    public DealerSyncApiFactory()
+    {
+        _postgres = new PostgreSqlBuilder("postgres:17")
+            .WithDatabase(_database)
             .WithUsername("test")
-            .WithPassword("test_password")
+            .WithPassword(Guid.NewGuid().ToString("N"))
+            .WithTmpfsMount("/var/lib/postgresql/data")
             .WithCreateParameterModifier(parameters =>
             {
                 var bindings = parameters.HostConfig?.PortBindings
@@ -26,47 +34,60 @@ public class DealerSyncApiFactory :
                     binding.HostIP = "127.0.0.1";
             })
             .Build();
+    }
+
+    internal string TestConnectionString => _postgres.GetConnectionString();
 
     public async Task InitializeAsync()
     {
-        // Start an isolated PostgreSQL container
-        await _postgres.StartAsync();
-
-        // Create the API's service provider
-        using var scope = Services.CreateScope();
-
-        var context = scope.ServiceProvider
-            .GetRequiredService<DealerSyncDbContext>();
-
-        // Apply EF Core migrations to the test database
-        await context.Database.MigrateAsync();
+        try
+        {
+            await _postgres.StartAsync();
+            using var scope = Services.CreateScope();
+            var domain = scope.ServiceProvider.GetRequiredService<DealerSyncDbContext>();
+            var identity = scope.ServiceProvider.GetRequiredService<DealerSyncIdentityDbContext>();
+            const string verifyDatabase = "SELECT current_database() AS \"Value\"";
+            Assert.Equal(_database, await domain.Database.SqlQueryRaw<string>(verifyDatabase).SingleAsync());
+            Assert.Equal(_database, await identity.Database.SqlQueryRaw<string>(verifyDatabase).SingleAsync());
+            await domain.Database.MigrateAsync();
+            await identity.Database.MigrateAsync();
+        }
+        catch
+        {
+            await ((IAsyncLifetime)this).DisposeAsync();
+            throw;
+        }
     }
 
-    protected override void ConfigureWebHost(
-        IWebHostBuilder builder)
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:DefaultConnection", TestConnectionString);
+        // Legacy domain tests can each sign in at once on the same TestServer peer.
+        // Dedicated security tests run with the normal configuration.
+        builder.UseSetting("LoginLimits:PerSourcePerMinute", "100");
+        builder.UseSetting("LoginLimits:GlobalPerMinute", "100");
         builder.ConfigureServices(services =>
-        {
-            // Remove the development database configuration
-            services.RemoveAll<
-                DbContextOptions<DealerSyncDbContext>>();
+            services.AddDataProtection().UseEphemeralDataProtectionProvider());
+    }
 
-            // Register the temporary PostgreSQL database
-            services.AddDbContext<DealerSyncDbContext>(
-                options =>
-                {
-                    options.UseNpgsql(
-                        _postgres.GetConnectionString());
-                });
-        });
+    internal static void UseDomainConnection(IServiceCollection services, string connection,
+        params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors)
+    {
+        services.RemoveAll<DbContextOptions<DealerSyncDbContext>>();
+        services.RemoveAll<IDbContextOptionsConfiguration<DealerSyncDbContext>>();
+        services.AddDbContext<DealerSyncDbContext>(options => options.UseNpgsql(connection).AddInterceptors(interceptors));
     }
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        // Dispose of the test server
-        Dispose();
-
-        // Stop and remove the temporary database container
-        await _postgres.DisposeAsync();
+        try
+        {
+            await DisposeAsync();
+        }
+        finally
+        {
+            await _postgres.DisposeAsync();
+        }
     }
 }

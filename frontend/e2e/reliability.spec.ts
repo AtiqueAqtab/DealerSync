@@ -1,3 +1,4 @@
+import {fetchAuthorized} from './authenticated-context';
 import {readFile} from 'node:fs/promises';
 import {parse} from 'csv-parse/sync';
 import type {ReconciliationDetailedResponse} from '../src/types/reconciliation';
@@ -9,7 +10,7 @@ function gate() {
     return {promise, release};
 }
 
-test('invalid file selection and malformed CSV recover after corrected input', async ({page, request, inventory}) => {
+test('invalid file selection and malformed CSV recover after corrected input', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toBeEnabled();
@@ -27,8 +28,15 @@ test('invalid file selection and malformed CSV recover after corrected input', a
         buffer: Buffer.from(`Part Number,Description,Qty\n${inventory.supplierA},Synthetic,abc\n`)});
     const failed = page.waitForResponse('**/api/reconciliation?detailed=true');
     await page.getByRole('button', {name: 'Run Reconciliation', exact: true}).click();
-    expect((await failed).status()).toBe(400);
-    await expect(page.getByRole('alert')).toContainText('abc');
+    const failedResponse = await failed;
+    expect(failedResponse.status()).toBe(400);
+    expect(await failedResponse.json()).toMatchObject({
+        error: 'Invalid quantity for part number at CSV row 2. Enter a whole number within the supported range.',
+    });
+    await expect(page.getByRole('alert')).toHaveText(
+        'Invalid quantity for part number at CSV row 2. Enter a whole number within the supported range.');
+    await expect(page.getByRole('alert')).not.toContainText('abc');
+    await expect(page.getByRole('alert')).not.toContainText(inventory.supplierA);
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
     const corrected = (await readFile(new URL('./fixtures/lightspeed-suppliers.csv', import.meta.url), 'utf8'))
         .replaceAll('{{CASE}}', inventory.namespace);
@@ -41,7 +49,7 @@ test('invalid file selection and malformed CSV recover after corrected input', a
 });
 
 for (const failure of ['server', 'network'] as const) {
-    test(`${failure} failure clears downloads, prevents duplicate submission, and permits retry`, async ({page, request, inventory}) => {
+    test(`${failure} failure clears downloads, prevents duplicate submission, and permits retry`, async ({page, inventoryApi: request, inventory}) => {
         await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
         await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
         await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toBeEnabled();
@@ -70,7 +78,7 @@ for (const failure of ['server', 'network'] as const) {
             expect(attempts).toBe(1);
             held.release();
             await expect(page.getByRole('alert')).toHaveText(failure === 'server'
-                ? 'Reconciliation is unavailable. Check that the API and local database are running, then try again.'
+                ? 'DealerSync is unavailable. Check that the API and local database are running, then try again.'
                 : 'Could not reach the API. Check that DealerSync is running and try again.');
             await expect(page.getByRole('alert')).not.toContainText('NEVER-DISPLAY-THIS');
             await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
@@ -84,7 +92,7 @@ for (const failure of ['server', 'network'] as const) {
     });
 }
 
-test('a mapping saved during reconciliation prevents the older approval from returning', async ({page, request, inventory}) => {
+test('a mapping saved during reconciliation prevents the older approval from returning', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     const createHeld = gate();
     const createArrived = gate();
@@ -94,10 +102,10 @@ test('a mapping saved during reconciliation prevents the older approval from ret
         if (route.request().method() !== 'POST') return route.fallback();
         createArrived.release();
         await createHeld.promise;
-        await route.fulfill({response: await route.fetch()});
+        await route.fulfill({response: await fetchAuthorized(route)});
     });
     await page.route('**/api/reconciliation?detailed=true', async (route) => {
-        const response = await route.fetch();
+        const response = await fetchAuthorized(route);
         const old: ReconciliationDetailedResponse = await response.json();
         expect(old.matches[0].proposedQuantity).toBe(3);
         resultReady.release();

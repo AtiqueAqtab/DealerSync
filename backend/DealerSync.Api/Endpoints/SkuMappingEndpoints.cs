@@ -1,3 +1,6 @@
+using DealerSync.Api.Security;
+using DealerSync.Api.Logging;
+using DealerSync.Api.Errors;
 using DealerSync.Infrastructure.Persistence.Entities;
 using DealerSync.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +13,8 @@ public static class SkuMappingEndpoints
     public static void MapSkuMappingEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/sku-mappings")
-            .WithTags("SKU Mappings");
+            .WithTags("SKU Mappings")
+            .WithMetadata(InteractiveSession.Instance);
 
         // GET /api/sku-mappings
         group.MapGet("/", async (
@@ -24,19 +28,19 @@ public static class SkuMappingEndpoints
         // GET /api/sku-mappings/{id}
         group.MapGet("/{id:guid}", async (
             Guid id,
-            SkuMappingRepository repository) =>
+            SkuMappingRepository repository, HttpContext context) =>
         {
             var mapping = await repository.GetByIdAsync(id);
 
             return mapping is null
-                ? Results.NotFound()
+                ? ApiErrors.Create(context, 404, ApiErrorCodes.MappingNotFound, "SKU mapping not found.")
                 : Results.Ok(mapping);
         });
 
         // POST /api/sku-mappings
         group.MapPost("/", async (
             CreateSkuMappingRequest request,
-            SkuMappingRepository repository) =>
+            SkuMappingRepository repository, HttpContext context) =>
         {
             // Normalize input formatting
             var lightspeedPartNumber =
@@ -49,20 +53,16 @@ public static class SkuMappingEndpoints
             if (string.IsNullOrWhiteSpace(lightspeedPartNumber) ||
                 string.IsNullOrWhiteSpace(shopifySku))
             {
-                return Results.BadRequest(new
-                {
-                    Error = "Both Lightspeed part number and Shopify SKU are required."
-                });
+                return ApiErrors.Create(context, 400, ApiErrorCodes.MappingIdentifiersRequired,
+                    "Both Lightspeed part number and Shopify SKU are required.");
             }
 
             // Validate database column limits
             if (lightspeedPartNumber.Length > 255 ||
                 shopifySku.Length > 255)
             {
-                return Results.BadRequest(new
-                {
-                    Error = "SKU identifiers cannot exceed 255 characters."
-                });
+                return ApiErrors.Create(context, 400, ApiErrorCodes.MappingIdentifierTooLong,
+                    "SKU identifiers cannot exceed 255 characters.");
             }
 
             // Check for existing Lightspeed mapping
@@ -72,10 +72,8 @@ public static class SkuMappingEndpoints
 
             if (existingLightspeed is not null)
             {
-                return Results.Conflict(new
-                {
-                    Error = "This Lightspeed part number is already mapped."
-                });
+                return ApiErrors.Create(context, 409, ApiErrorCodes.MappingConflict,
+                    "This Lightspeed part number is already mapped.");
             }
 
 
@@ -92,6 +90,7 @@ public static class SkuMappingEndpoints
             try
             {
                 await repository.AddAsync(mapping);
+                RequestLogState.For(context).PersistenceConfirmed = true;
 
                 return Results.Created(
                     $"/api/sku-mappings/{mapping.Id}",
@@ -104,28 +103,25 @@ public static class SkuMappingEndpoints
                 })
             {
                 // Handle concurrent requests attempting duplicate mappings
-                return Results.Conflict(new
-                {
-                    Error = "A conflicting SKU mapping already exists."
-                });
+                return ApiErrors.Create(context, 409, ApiErrorCodes.MappingConflict,
+                    "A conflicting SKU mapping already exists.");
             }
         });
 
         // PATCH /api/sku-mappings/{id}/verify
         group.MapPatch("/{id:guid}/verify", async (
             Guid id,
-            SkuMappingRepository repository) =>
+            SkuMappingRepository repository, HttpContext context) =>
         {
             var verified = await repository.VerifyAsync(id);
 
             if (!verified)
             {
-                return Results.NotFound(new
-                {
-                    Error = "SKU mapping not found."
-                });
+                return ApiErrors.Create(context, 404, ApiErrorCodes.MappingNotFound,
+                    "SKU mapping not found.");
             }
 
+            RequestLogState.For(context).PersistenceConfirmed = true;
             var mapping = await repository.GetByIdAsync(id);
 
             return Results.Ok(mapping);

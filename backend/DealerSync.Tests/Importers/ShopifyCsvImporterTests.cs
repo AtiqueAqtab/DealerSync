@@ -52,7 +52,7 @@ public class ShopifyCsvImporterTests
 
         var importer = new ShopifyCsvImporter();
 
-        var exception = Assert.Throws<FormatException>(() =>
+        var exception = Assert.Throws<DealerSync.Infrastructure.Importers.CsvInputException>(() =>
             importer.Import(reader));
 
         Assert.Contains("BAD-001", exception.Message);
