@@ -15,7 +15,7 @@ public class ReconciliationApiTests
     public ReconciliationApiTests(
         DealerSyncApiFactory factory)
     {
-        _client = factory.CreateClient();
+        _client = AuthenticatedApiClient.Create(factory);
     }
 
     [Fact]

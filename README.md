@@ -640,14 +640,16 @@ The defaults are 30 minutes idle and 12 hours absolute. For a disposable local s
 `00:30:00` and `12:00:00`. See [session behavior and migration checks](docs/TESTING.md#v040-checkpoint-4c2-persistent-revocable-sessions).
 
 With the patched SDK, pinned Node, Docker, OpenSSL, and Playwright Chromium available, run the isolated HTTPS
-smoke suite from the repository root:
+smoke and authenticated inventory suites from the repository root:
 
 ```bash
 npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
 ```
 
-The runner creates its own database and certificate trust. See the [HTTPS test setup](docs/TESTING.md#v040-checkpoint-4c1a-trusted-https-test-infrastructure)
-for certificate handling, platform requirements, and the current acceptance-suite results.
+The runner creates its own database, synthetic staff account, and certificate trust. See the
+[authenticated test setup](docs/TESTING.md#v040-checkpoint-4c4-authenticated-regression) for fixture behavior,
+artifact handling, and verification commands.
 
 ### Start the frontend and try synthetic inventory
 

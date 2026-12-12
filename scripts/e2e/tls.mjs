@@ -36,7 +36,7 @@ export async function createTestCertificates(directory, run) {
 
 export function getHttpsResponse(url, ca) {
     return new Promise((resolve, reject) => {
-        get(url, {ca, signal: AbortSignal.timeout(2_000)}, response => {
+        get(url, {ca, rejectUnauthorized: true, signal: AbortSignal.timeout(2_000)}, response => {
             response.resume();
             response.once('end', () => resolve(response.statusCode));
             response.once('error', reject);

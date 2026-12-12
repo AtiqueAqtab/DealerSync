@@ -14,7 +14,7 @@ namespace DealerSync.Tests.Api;
 
 public class ApiErrorContractTests(DealerSyncApiFactory factory) : IClassFixture<DealerSyncApiFactory>
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    private readonly HttpClient _client = AuthenticatedApiClient.Create(factory);
 
     private static async Task AssertError(HttpResponseMessage response, HttpStatusCode status, string code, string message)
     {
@@ -82,10 +82,9 @@ public class ApiErrorContractTests(DealerSyncApiFactory factory) : IClassFixture
         var barrier = new TwoSaveBarrier();
         using var racingFactory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<DbContextOptions<DealerSyncDbContext>>();
-            services.AddDbContext<DealerSyncDbContext>(options => options.UseNpgsql(connection).AddInterceptors(barrier));
+            DealerSyncApiFactory.UseDomainConnection(services, connection, barrier);
         }));
-        using var client = racingFactory.CreateClient();
+        using var client = AuthenticatedApiClient.Create(racingFactory);
         var part = "RACE-" + Guid.NewGuid().ToString("N");
         // Both requests finish the pre-insert lookup before either can save.
         var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => client.PostAsJsonAsync(

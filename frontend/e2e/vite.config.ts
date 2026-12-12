@@ -25,7 +25,18 @@ export default mergeConfig(applicationConfig, defineConfig({
                 target: api,
                 changeOrigin: true,
                 secure: true,
-                agent: new Agent({ca: readFileSync(ca)}),
+                agent: new Agent({ca: readFileSync(ca), rejectUnauthorized: true}),
+                configure(proxy) {
+                    proxy.on('proxyRes', (response, request) => {
+                        // Chromium route header overrides follow redirects. The test API
+                        // contract does not redirect writes, so refuse to forward those redirects.
+                        if (request.headers['x-csrf-token'] && response.statusCode &&
+                            response.statusCode >= 300 && response.statusCode < 400) {
+                            delete response.headers.location;
+                            response.statusCode = 502;
+                        }
+                    });
+                },
             },
         },
     },

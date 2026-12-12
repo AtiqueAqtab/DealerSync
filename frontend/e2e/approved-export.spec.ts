@@ -1,3 +1,4 @@
+import {fetchAuthorized} from './authenticated-context';
 import {readFile} from 'node:fs/promises';
 import {parse} from 'csv-parse/sync';
 import type {Page} from '@playwright/test';
@@ -25,7 +26,7 @@ async function downloadApproved(page: Page) {
     })};
 }
 
-test('download contains only approved source variants with exact identity, current stock, and approved zero', async ({page, request, inventory}) => {
+test('download contains only approved source variants with exact identity, current stock, and approved zero', async ({page, inventoryApi: request, inventory}) => {
     for (const [part, sku, verified] of [
         ['PART-A', 'SHOPIFY', true], ['PART-B', 'SHOPIFY', true],
         ['PENDING-A', 'PENDING', true], ['PENDING-B', 'PENDING', false],
@@ -95,7 +96,7 @@ for (const scenario of [
     });
 }
 
-test('a completed old API response cannot restore an export after navigation and mapping creation', async ({page, request, inventory}) => {
+test('a completed old API response cannot restore an export after navigation and mapping creation', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -105,7 +106,7 @@ test('a completed old API response cannot restore an export after navigation and
     const delivered = new Promise<void>((resolve) => { finish = resolve; });
     await page.route('**/api/reconciliation?detailed=true', async (route) => {
         try {
-            const response = await route.fetch(); // Real API/database; hold delivery, not approval generation.
+            const response = await fetchAuthorized(route); // Real API/database; hold delivery, not approval generation.
             ready(await response.json());
             await held;
             try { await route.fulfill({response}); }

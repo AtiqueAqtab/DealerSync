@@ -2,8 +2,60 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 168 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
+
+## v0.4.0 Checkpoint 4C.4 authenticated regression
+
+Run from the repository root with the pinned Node version, restored tools and dependencies, Docker, OpenSSL,
+and Playwright Chromium. The loopback fallback selects an unreachable database until a test fixture supplies its
+own connection. Both model checks inspect migration metadata and do not apply migrations.
+
+```bash
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet build --no-restore
+bash scripts/verify-runtime.sh
+for context in DealerSyncDbContext DealerSyncIdentityDbContext; do
+  dotnet ef migrations has-pending-model-changes --no-build --context "$context" \
+    --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+done
+dotnet test --no-build --no-restore
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+(cd frontend && DEALERSYNC_E2E_RUN_ID=client-foundation \
+  DEALERSYNC_E2E_BASE_URL=http://127.0.0.1:1 npx --no-install playwright test)
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+Backend API fixtures verify the database name, apply domain and Identity migrations, and create synthetic accounts
+through Identity's user manager. Each authenticated client has its own cookie jar. It gets an anonymous antiforgery
+token, signs in through the API, then gets a token bound to its session. Anonymous and negative CSRF cases use
+clients that do not add a valid token. Fault-injection tests can take the domain database offline while Identity
+continues to use the disposable database.
+
+The browser runner seeds one synthetic account in the verified test database per run. Each test signs in to
+its own fresh Chromium profile and logs out before closing it. API setup shares the browser cookie jar.
+The harness adds a CSRF header to same-origin API writes and preserves request bodies, multipart boundaries, and
+explicitly supplied headers. Negative tests can opt out of sign-in or header injection. These fixtures use finite
+100-attempt budgets because a suite shares a loopback peer. A separate backend test exercises the production
+defaults of 10 attempts per peer and 60 overall in a one-minute window.
+
+Authenticated browser runs disable traces, screenshots, video, and HTML reports. The reporter prints test
+names, outcomes, and source locations. Playwright can still write a plain-text failure context during a run,
+so its output directory is temporary and individual test output is discarded. Use the retained metadata
+with the API's status codes and correlation IDs to investigate a failure. CI retains only the reviewed browser result summaries. Browser profiles, certificates, per-run
+Data Protection keys, and the owned PostgreSQL container are removed during teardown.
+
+This checkpoint restores the backend and browser regression gates. See the roadmap for recorded local results.
+Ubuntu Chromium trust remains unverified. React authentication and CSRF integration are 4D work. Final
+Milestone 4 security validation follows in 4E.
 
 ## v0.4.0 Checkpoint 4C.3 login, logout, and abuse prevention
 
@@ -976,9 +1028,8 @@ test-server processes. No broad Docker cleanup or volume deletion is performed.
 Official Actions are pinned to immutable commits with release comments: checkout `v7.0.1`, setup-dotnet `v6.0.0`,
 setup-node `v7.1.0`, and upload-artifact `v7.0.2`. Pins were resolved from their official release tags. The workflow has
 read-only repository permissions, disables persisted checkout credentials and automatic npm caching, and uses no
-repository secrets. It avoids `pull_request_target`. Always-run artifact upload retains backend TRX, browser HTML
-reports, failure traces/screenshots, and the E2E log for seven days. These artifacts contain only synthetic test data;
-never add real exports or connection files to the artifact paths. Dependency and browser downloads still require network
+repository secrets. It avoids `pull_request_target`. Always-run artifact upload retains only the browser test names, source locations, and outcomes for seven days.
+Raw backend and browser reports stay out of the upload. Dependency and browser downloads still require network
 access. Scheduled dependency/action updates are not part of this milestone.
 
 The [README startup workflow](../README.md#getting-started-locally) was exercised with a disposable database, explicit
@@ -1053,15 +1104,8 @@ Step 3A validation passed all 14 browser tests and 104 existing backend tests, t
 
 Step 2B validation passed all 12 browser tests and 104 existing backend tests, the frontend production build, lint, and test TypeScript checks. `git diff --check` passed. The production build used the environment-file-disabled command below. The runner removed its owned PostgreSQL container, and a separate label-based Docker check found no remaining E2E containers. Application code and existing backend tests were unchanged.
 
-The terminal reports the test result. Playwright saves its HTML report under `frontend/playwright-report/`. Failed tests also retain a trace and screenshot under `frontend/test-results/`. Both directories are ignored by Git.
-
-From `frontend/`, open the report with:
-
-```bash
-npx playwright show-report
-```
-
-On a fresh database, EF Core can log an initial failed query for the migration-history table before creating it and completing the migrations. The HTTP-only test API can also log that no HTTPS redirect port is configured. Neither warning means the browser tests failed; migration commands, readiness checks, and browser assertions must still succeed.
+The terminal reports test outcomes and source locations. For authenticated runs, the runner discards browser
+output and retains the safe summary described in [4C.4](#v040-checkpoint-4c4-authenticated-regression).
 
 The runner returns a nonzero exit code for startup, migration, test, or cleanup failures. Logs from the API and Vite remain visible in the terminal. A cleanup failure prints the exact test container name for investigation.
 

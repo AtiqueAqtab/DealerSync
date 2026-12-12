@@ -37,6 +37,7 @@ Object.assign(environment, {
     DOTNET_CLI_TELEMETRY_OPTOUT: '1',
     DOTNET_NOLOGO: '1',
     DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false',
+    NODE_TLS_REJECT_UNAUTHORIZED: '1',
 });
 
 function start(command, args, {cwd = root, env = environment, capture = false, quiet = false, input} = {}) {
@@ -76,7 +77,13 @@ async function run(command, args, options) {
 function signalGroup(entry, signal) {
     if (!entry.child.pid) return;
     try { process.kill(-entry.child.pid, signal); }
-    catch (error) { if (error.code !== 'ESRCH') throw error; }
+    catch (error) {
+        if (error.code === 'ESRCH') return;
+        // A reaped group leader may leave a protected Chromium helper briefly behind
+        // on macOS. Keep cleaning owned resources after the child itself has exited.
+        if (error.code === 'EPERM' && entry.finished) return;
+        throw error;
+    }
 }
 
 for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
@@ -208,6 +215,9 @@ try {
     const apiEnvironment = {
         ...environment, ConnectionStrings__DefaultConnection: connection,
         Logging__LogLevel__Default: 'Warning',
+        // All isolated browser contexts share one loopback proxy peer.
+        LoginLimits__PerSourcePerMinute: '100',
+        LoginLimits__GlobalPerMinute: '100',
     };
     console.log('[e2e] Building the API and applying existing migrations to the verified test database.');
     await run('dotnet', ['build', 'backend/DealerSync.Api', '--verbosity', 'quiet', '-nodeReuse:false'], {env: apiEnvironment});
@@ -263,30 +273,31 @@ try {
         ...environment, DEALERSYNC_E2E_RUN_ID: runId, DEALERSYNC_E2E_BASE_URL: baseUrl,
         DEALERSYNC_E2E_CA: tls.ca, DEALERSYNC_E2E_TEMP: temporaryDirectory,
         NODE_EXTRA_CA_CERTS: tls.ca,
+        PLAYWRIGHT_NO_COPY_PROMPT: '1',
     };
+    // Seed one disposable browser fixture in the verified container. Identity V3's
+    // interoperable test fixture format avoids adding a provisioning endpoint or CLI.
+    const loginName = 'SyntheticBrowser-' + runId;
+    const loginPassword = randomBytes(24).toString('hex');
+    const salt = randomBytes(16);
+    const header = Buffer.alloc(13);
+    header[0] = 1;
+    header.writeUInt32BE(2, 1); // Identity V3 PBKDF2-HMAC-SHA512.
+    header.writeUInt32BE(100_000, 5);
+    header.writeUInt32BE(salt.length, 9);
+    const hash = Buffer.concat([header, salt, pbkdf2Sync(loginPassword, salt, 100_000, 32, 'sha512')])
+        .toString('base64');
+    const seedSql = `INSERT INTO identity."AspNetUsers"
+        ("Id", "UserName", "NormalizedUserName", "PasswordHash", "SecurityStamp", "ConcurrencyStamp",
+         "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount")
+        VALUES ('${randomUUID()}', '${loginName}', '${loginName.toUpperCase()}', '${hash}',
+                '${randomUUID()}', '${randomUUID()}', false, false, false, true, 0);`;
+    await run('docker', ['exec', '-i', containerId, 'psql', '-q', '-v', 'ON_ERROR_STOP=1',
+        '-U', username, '-d', database], {capture: true, quiet: true, input: seedSql});
+    Object.assign(browserEnvironment, {
+        DEALERSYNC_E2E_USERNAME: loginName, DEALERSYNC_E2E_PASSWORD: loginPassword,
+    });
     if (smoke) {
-        // Seed one disposable browser fixture in the verified container. Identity V3's
-        // interoperable test fixture format avoids adding a provisioning endpoint or CLI.
-        const loginName = 'SyntheticSmoke-' + runId;
-        const loginPassword = randomBytes(24).toString('hex');
-        const salt = randomBytes(16);
-        const header = Buffer.alloc(13);
-        header[0] = 1;
-        header.writeUInt32BE(2, 1); // Identity V3 PBKDF2-HMAC-SHA512.
-        header.writeUInt32BE(100_000, 5);
-        header.writeUInt32BE(salt.length, 9);
-        const hash = Buffer.concat([header, salt, pbkdf2Sync(loginPassword, salt, 100_000, 32, 'sha512')])
-            .toString('base64');
-        const seedSql = `INSERT INTO identity."AspNetUsers"
-            ("Id", "UserName", "NormalizedUserName", "PasswordHash", "SecurityStamp", "ConcurrencyStamp",
-             "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount")
-            VALUES ('${randomUUID()}', '${loginName}', '${loginName.toUpperCase()}', '${hash}',
-                    '${randomUUID()}', '${randomUUID()}', false, false, false, true, 0);`;
-        await run('docker', ['exec', '-i', containerId, 'psql', '-q', '-v', 'ON_ERROR_STOP=1',
-            '-U', username, '-d', database], {capture: true, quiet: true, input: seedSql});
-        Object.assign(browserEnvironment, {
-            DEALERSYNC_SMOKE_USERNAME: loginName, DEALERSYNC_SMOKE_PASSWORD: loginPassword,
-        });
         const negativePort = await reservePort();
         const negativeUrl = `https://127.0.0.1:${negativePort.port}`;
         await negativePort.release();
@@ -303,12 +314,11 @@ try {
         });
     }
 
-    const playwrightArgs = smoke ? ['https-infrastructure.spec.ts', 'authentication-smoke.spec.ts'] : ['--grep-invert', '@https-infrastructure'];
+    if (smoke) browserEnvironment.DEALERSYNC_E2E_HTTPS_SMOKE = '1';
     console.log(smoke ? '[e2e] Running HTTPS security smoke tests.' :
         '[e2e] Running Chromium reconciliation tests against the isolated HTTPS stack.');
     await run(process.execPath, [
         'node_modules/@playwright/test/cli.js', 'test',
-        ...playwrightArgs,
         ...(args.includes('--headed') ? ['--headed'] : []),
     ], {cwd: frontend, env: browserEnvironment});
 

@@ -37,10 +37,9 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
             builder.ConfigureLogging(logging => logging.AddFilter("", LogLevel.Trace).AddProvider(logs));
             if (fault is not null) builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<DbContextOptions<DealerSyncDbContext>>();
-                services.AddDbContext<DealerSyncDbContext>(options => options.UseNpgsql(
-                    $"Host=127.0.0.1;Port=1;Database=synthetic_unused;Username=test;Password={Secret}")
-                    .AddInterceptors(new OpeningFault(fault)));
+                DealerSyncApiFactory.UseDomainConnection(services,
+                    $"Host=127.0.0.1;Port=1;Database=synthetic_unused;Username=test;Password={Secret}",
+                    new OpeningFault(fault));
             });
         });
     }
@@ -90,7 +89,7 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
     [InlineData("POST", "/api/reconciliation", 415, "unsupported_media_type")]
     public async Task Rejections_HaveSafeFinalStatusAndCorrelation(string method, string path, int status, string code)
     {
-        using var logs = new LogCapture(); using var factory = Factory(logs); using var client = factory.CreateClient();
+        using var logs = new LogCapture(); using var factory = Factory(logs); using var client = AuthenticatedApiClient.Create(factory);
         using var request = new HttpRequestMessage(new HttpMethod(method), path + (status == 404 ? Secret : "") + "?private=" + Secret);
         request.Headers.Add("Cookie", "session=" + Secret);
         request.Headers.Add("Authorization", "Bearer " + Secret);
@@ -114,7 +113,7 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
     {
         using var logs = new LogCapture();
         using var factory = Factory(logs, outage ? new NpgsqlException(Secret) : new InvalidOperationException(Secret));
-        using var client = factory.CreateClient();
+        using var client = AuthenticatedApiClient.Create(factory);
         using var response = await client.GetAsync("/api/reconciliation/history?private=" + Secret);
         Assert.Equal(outage ? 503 : 500, (int)response.StatusCode);
         var entry = Request(logs, response);
@@ -126,7 +125,7 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
     [Fact]
     public async Task MappingEvents_OnlyReportConfirmedPersistenceForSuccessfulMutations()
     {
-        using var logs = new LogCapture(); using var factory = Factory(logs); using var client = factory.CreateClient();
+        using var logs = new LogCapture(); using var factory = Factory(logs); using var client = AuthenticatedApiClient.Create(factory);
         var part = Secret + Guid.NewGuid().ToString("N");
         using var created = await client.PostAsJsonAsync("/api/sku-mappings", new {lightspeedPartNumber = part, shopifySku = Secret});
         Assert.Equal(201, (int)created.StatusCode);
@@ -160,7 +159,7 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
         var blocked = disposition == "Blocked";
         var current = disposition == "NotRequired" ? 7 : 2;
         var updates = disposition == "NotRequired" ? 0 : 1;
-        using var logs = new LogCapture(); using var factory = Factory(logs); using var client = factory.CreateClient();
+        using var logs = new LogCapture(); using var factory = Factory(logs); using var client = AuthenticatedApiClient.Create(factory);
         var sku = Secret + Guid.NewGuid().ToString("N");
         using var files = new MultipartFormDataContent();
         files.Add(new StringContent($"Part Number,Description,Qty\n{sku},{Secret},7\n"), "lightspeedFile", Secret + ".csv");
@@ -191,7 +190,7 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
     public async Task FailedMappingOperations_NeverProduceSuccessEvents(bool verify)
     {
         using var logs = new LogCapture(); using var factory = Factory(logs, new InvalidOperationException(Secret));
-        using var client = factory.CreateClient();
+        using var client = AuthenticatedApiClient.Create(factory);
         using var response = verify
             ? await client.PatchAsync($"/api/sku-mappings/{Guid.NewGuid()}/verify", null)
             : await client.PostAsJsonAsync("/api/sku-mappings", new {lightspeedPartNumber = Secret, shopifySku = Secret});
@@ -227,7 +226,7 @@ public class OperationalLoggingTests(DealerSyncApiFactory database) : IClassFixt
         // Isolated boundary injection tests the protocol status, without allocating a huge body.
         using var logs = new LogCapture();
         using var factory = Factory(logs, new BadHttpRequestException(Secret, 413));
-        using var client = factory.CreateClient();
+        using var client = AuthenticatedApiClient.Create(factory);
         using var files = new MultipartFormDataContent();
         files.Add(new StringContent("Part Number,Description,Qty\nSYNTHETIC,Test,7\n"), "lightspeedFile", "synthetic.csv");
         files.Add(new StringContent("SKU,Location,On hand (current)\nSYNTHETIC,Ottawa,2\n"), "shopifyFile", "synthetic.csv");

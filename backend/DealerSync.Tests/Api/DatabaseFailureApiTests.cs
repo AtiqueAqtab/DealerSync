@@ -1,3 +1,4 @@
+using DealerSync.Tests.Fixtures;
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
@@ -13,21 +14,16 @@ using Microsoft.Extensions.Logging;
 
 namespace DealerSync.Tests.Api;
 
-public class DatabaseFailureApiTests
+public class DatabaseFailureApiTests(DealerSyncApiFactory database) : IClassFixture<DealerSyncApiFactory>
 {
     // Deliberately unreachable loopback port; never a development or dealership database.
     private const string Unavailable = "Host=127.0.0.1;Port=1;Database=dealersync_unavailable_test;Username=synthetic;Password=DO-NOT-EXPOSE-TEST;Timeout=1;Pooling=false";
 
-    private static WebApplicationFactory<Program> Factory(string? connection, LogCapture? logs = null) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    private WebApplicationFactory<Program> Factory(string connection, LogCapture? logs = null) =>
+        database.WithWebHostBuilder(builder =>
         {
-            builder.UseEnvironment("Testing");
             if (logs is not null) builder.ConfigureLogging(logging => logging.AddProvider(logs));
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<DbContextOptions<DealerSyncDbContext>>();
-                services.AddDbContext<DealerSyncDbContext>(options => options.UseNpgsql(connection));
-            });
+            builder.ConfigureServices(services => DealerSyncApiFactory.UseDomainConnection(services, connection));
         });
 
     [Theory]
@@ -75,7 +71,7 @@ public class DatabaseFailureApiTests
     {
         using var logs = new LogCapture();
         using var factory = Factory(Unavailable, logs);
-        using var client = factory.CreateClient();
+        using var client = AuthenticatedApiClient.Create(factory);
         using var files = new MultipartFormDataContent();
         files.Add(new ByteArrayContent(Encoding.UTF8.GetBytes("Part Number,Description,Qty\nSYNTHETIC,Test,7\n")),
             "lightspeedFile", "lightspeed.csv");

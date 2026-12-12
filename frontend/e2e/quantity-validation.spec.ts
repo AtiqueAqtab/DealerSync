@@ -11,7 +11,7 @@ async function expectRejectedUpload(page: Page, response: Response, error: strin
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toHaveCount(0);
 }
 
-test('a negative supplier blocks approval even when the calculated sum is positive', async ({page, request, inventory}) => {
+test('a negative supplier blocks approval even when the calculated sum is positive', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await createSupplierMapping(request, inventory.supplierB, inventory.shopifySku, true);
     const result = await reconcileSuppliers(page, inventory, 'lightspeed-negative.csv');
@@ -52,7 +52,7 @@ test('a negative supplier blocks approval even when the calculated sum is positi
     await expect(page.getByText('No inventory records match your search or filter.')).toBeVisible();
 });
 
-test('an approved zero remains zero in the API, results, approved filter, and CSV', async ({page, request, inventory}) => {
+test('an approved zero remains zero in the API, results, approved filter, and CSV', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     const result = await reconcileSuppliers(page, inventory, 'lightspeed-zero.csv', 'shopify-zero.csv');
     expect(result.summary.inventoryUpdatesGenerated).toBe(1);
@@ -107,7 +107,7 @@ for (const input of invalidInputs) {
     });
 }
 
-test('individually valid supplier quantities cannot overflow into an approved update', async ({page, request, inventory}) => {
+test('individually valid supplier quantities cannot overflow into an approved update', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await createSupplierMapping(request, inventory.supplierB, inventory.shopifySku, true);
     const response = await uploadInventory(page, inventory, 'lightspeed-overflow.csv');

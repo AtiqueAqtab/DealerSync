@@ -30,7 +30,12 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
 {
     private const string Secret = "SYNTHETIC-PRIVATE-MARKER";
     private readonly HttpClient _client;
-    public ExceptionBoundaryTests(DealerSyncApiFactory factory) => _client = factory.CreateClient();
+    private readonly DealerSyncApiFactory _factory;
+    public ExceptionBoundaryTests(DealerSyncApiFactory factory)
+    {
+        _factory = factory;
+        _client = AuthenticatedApiClient.Create(factory);
+    }
 
     private static async Task<JsonElement> Failure(HttpResponseMessage response, int status, string code)
     {
@@ -65,18 +70,17 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
             "uncancelled" => new OperationCanceledException(Secret),
             _ => new Exception(Secret)
         };
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using var factory = _factory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment(environment);
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll<DbContextOptions<DealerSyncDbContext>>();
-                services.AddDbContext<DealerSyncDbContext>(options => options.UseNpgsql(
-                    "Host=127.0.0.1;Port=1;Database=synthetic_unused;Username=test;Password=test")
-                    .AddInterceptors(new OpeningFault(fault)));
+                DealerSyncApiFactory.UseDomainConnection(services,
+                    "Host=127.0.0.1;Port=1;Database=synthetic_unused;Username=test;Password=test",
+                    new OpeningFault(fault));
             });
         });
-        using var client = factory.CreateClient();
+        using var client = AuthenticatedApiClient.Create(factory);
         using var files = Files("7", "2");
         // The failure is inside reconciliation's try block: broad old catches hid it as 400.
         using var response = await client.PostAsync("/api/reconciliation?detailed=true", files);
@@ -145,6 +149,7 @@ public class ExceptionBoundaryTests : IClassFixture<DealerSyncApiFactory>
         else if (method == "POST") request.Content = new StringContent(Secret, Encoding.UTF8, "text/plain");
         using var response = await _client.SendAsync(request);
         await Failure(response, status, code);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         if (status == 405) Assert.Contains("GET", response.Content.Headers.Allow);
     }
 

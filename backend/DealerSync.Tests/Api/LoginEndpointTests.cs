@@ -383,6 +383,31 @@ public class LoginEndpointTests(SessionApiFactory database) : IClassFixture<Sess
     }
 
     [Fact]
+    public async Task DefaultAdmissionEnforcesTenAttemptsPerPeerAndSixtyOverall()
+    {
+        using var host = Host(new Clock(), services =>
+            services.AddSingleton<IStartupFilter, RequestTestFilter>());
+        using var client = Client(host);
+        var pair = await Token(client);
+
+        for (var peer = 1; peer <= 6; peer++)
+        {
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                using var response = await Login(client, "Unknown", Wrong, pair, peer: $"127.0.0.{peer}");
+                using var error = await Error(response, 401, "invalid_credentials");
+            }
+            using var denied = await Login(client, "Unknown", Wrong, pair, peer: $"127.0.0.{peer}");
+            using var rateLimit = await Error(denied, 429, "login_rate_limited");
+            Assert.Equal(TimeSpan.FromMinutes(1), denied.Headers.RetryAfter?.Delta);
+        }
+
+        using var seventhPeer = await Login(client, "Unknown", Wrong, pair, peer: "127.0.0.7");
+        using var globalLimit = await Error(seventhPeer, 429, "login_rate_limited");
+        Assert.Equal(TimeSpan.FromMinutes(1), seventhPeer.Headers.RetryAfter?.Delta);
+    }
+
+    [Fact]
     public async Task PeerAndGlobalBudgetsRecoverAndRejectBeforeIdentityLookup()
     {
         var clock = new Clock();

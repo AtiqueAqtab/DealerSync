@@ -4,8 +4,8 @@ import {withHttpsProfile} from './https-profile';
 test.use({trace: 'off', screenshot: 'off', video: 'off'});
 
 test('real login and logout over trusted Chromium HTTPS @https-infrastructure', async ({baseURL, headless}) => {
-    const username = process.env.DEALERSYNC_SMOKE_USERNAME;
-    const password = process.env.DEALERSYNC_SMOKE_PASSWORD;
+    const username = process.env.DEALERSYNC_E2E_USERNAME;
+    const password = process.env.DEALERSYNC_E2E_PASSWORD;
     if (!username || !password) throw new Error('Run the isolated HTTPS smoke command.');
 
     // Keep credentials, tokens, and cookies inside the disposable context. Only booleans

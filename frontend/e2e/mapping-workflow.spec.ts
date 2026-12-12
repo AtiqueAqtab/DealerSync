@@ -67,7 +67,7 @@ async function expectCleared(page: Page) {
     await expect(page.getByRole('button', {name: 'Run Reconciliation', exact: true})).toBeDisabled();
 }
 
-test('create an unverified mapping, verify it through React, and reconcile fresh inventory', async ({page, request, inventory}) => {
+test('create an unverified mapping, verify it through React, and reconcile fresh inventory', async ({page, inventoryApi: request, inventory}) => {
     // A is background setup; creation and verification of B must use browser controls.
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await page.goto('/mappings');
@@ -118,7 +118,7 @@ test('create an unverified mapping, verify it through React, and reconcile fresh
     await expect(contributions.filter({hasText: inventory.supplierB})).toContainText('Qty: 4 · Verified');
 });
 
-test('successful mapping creation clears old approvals while a failed creation preserves them', async ({page, request, inventory}) => {
+test('successful mapping creation clears old approvals while a failed creation preserves them', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await page.goto('/reconcile');
     const response = await uploadInventoryOnPage(page, inventory, 'lightspeed-suppliers.csv');

@@ -109,6 +109,18 @@ public class ApiSecurityTests(SessionApiFactory sessions) : IClassFixture<Sessio
     }
 
     [Theory]
+    [InlineData("Development", 200)]
+    [InlineData("Testing", 404)]
+    public async Task SignedInOpenApiIsAvailableOnlyInDevelopment(string environment, int status)
+    {
+        using var factory = sessions.WithWebHostBuilder(builder => builder.UseEnvironment(environment));
+        using var client = DealerSync.Tests.Fixtures.AuthenticatedApiClient.Create(factory);
+        using var response = await client.GetAsync("/openapi/v1.json");
+        Assert.Equal(status, (int)response.StatusCode);
+        if (status == 200) Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LivenessNeverInvokesCookieValidation(bool withCookie)

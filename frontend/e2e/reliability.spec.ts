@@ -1,3 +1,4 @@
+import {fetchAuthorized} from './authenticated-context';
 import {readFile} from 'node:fs/promises';
 import {parse} from 'csv-parse/sync';
 import type {ReconciliationDetailedResponse} from '../src/types/reconciliation';
@@ -9,7 +10,7 @@ function gate() {
     return {promise, release};
 }
 
-test('invalid file selection and malformed CSV recover after corrected input', async ({page, request, inventory}) => {
+test('invalid file selection and malformed CSV recover after corrected input', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
     await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toBeEnabled();
@@ -48,7 +49,7 @@ test('invalid file selection and malformed CSV recover after corrected input', a
 });
 
 for (const failure of ['server', 'network'] as const) {
-    test(`${failure} failure clears downloads, prevents duplicate submission, and permits retry`, async ({page, request, inventory}) => {
+    test(`${failure} failure clears downloads, prevents duplicate submission, and permits retry`, async ({page, inventoryApi: request, inventory}) => {
         await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
         await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
         await expect(page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true})).toBeEnabled();
@@ -91,7 +92,7 @@ for (const failure of ['server', 'network'] as const) {
     });
 }
 
-test('a mapping saved during reconciliation prevents the older approval from returning', async ({page, request, inventory}) => {
+test('a mapping saved during reconciliation prevents the older approval from returning', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     const createHeld = gate();
     const createArrived = gate();
@@ -101,10 +102,10 @@ test('a mapping saved during reconciliation prevents the older approval from ret
         if (route.request().method() !== 'POST') return route.fallback();
         createArrived.release();
         await createHeld.promise;
-        await route.fulfill({response: await route.fetch()});
+        await route.fulfill({response: await fetchAuthorized(route)});
     });
     await page.route('**/api/reconciliation?detailed=true', async (route) => {
-        const response = await route.fetch();
+        const response = await fetchAuthorized(route);
         const old: ReconciliationDetailedResponse = await response.json();
         expect(old.matches[0].proposedQuantity).toBe(3);
         resultReady.release();

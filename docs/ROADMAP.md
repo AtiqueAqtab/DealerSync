@@ -359,7 +359,7 @@ and HttpOnly cookies, server-side revocation, configurable 30-minute idle and 12
 Core antiforgery. Absolute expiry starts at issuance. There are no working-hours rules or remember-me sessions.
 Passive checks do not renew inactivity. Logout revokes only the current session. Disablement and password recovery
 invalidate all sessions. The lockout policy is five failed attempts and 15 minutes per account. The proposed request
-limits are 10 attempts per source per minute and 60 per minute globally, pending testing. Administrator-assisted recovery and privileged-account MFA are required before staff pilot access.
+limits default to 10 attempts per source per minute and 60 per minute globally. Administrator-assisted recovery and privileged-account MFA are required before staff pilot access.
 Role inheritance, self-verification, export permissions, actor attribution, and shared run visibility remain open.
 
 4B.2 adds the host-local first-administrator command and the Identity-only migration that records its completion.
@@ -368,10 +368,13 @@ terminal output. 4B.3 establishes SDK `10.0.405` and a minimum of `10.0.16` for 
 See the [runtime verification and local results](TESTING.md#v040-checkpoint-4b3-runtime-security-baseline).
 4C.1 adds default-deny cookie authentication and header-only CSRF checks over HTTPS. 4C.2 adds persistent
 sessions, account disablement, session-bound antiforgery, and a final session check before reconciliation results
-are sent. 4C.3 adds HTTPS login, passive session status, logout, and login abuse controls. Authenticated regression validation follows in 4C.4. See [4C.1 validation](TESTING.md#v040-checkpoint-4c1-authentication-and-csrf-foundation).
+are sent. 4C.3 adds HTTPS login, passive session status, logout, and login abuse controls.
 4C.1a adds disposable HTTPS browser and API infrastructure. The [HTTPS smoke suite](TESTING.md#v040-checkpoint-4c1a-trusted-https-test-infrastructure)
-passed on macOS ARM64. Ubuntu verification remains pending. Legacy browser cases now start over HTTPS and reach
-the authentication boundary. They need signed-in fixtures from 4C.4 to exercise inventory workflows again.
+passed on macOS ARM64. Ubuntu verification remains pending. 4C.4 restores the legacy backend and inventory
+browser workflows using real login, revocable sessions, and paired antiforgery tokens. Local validation on
+macOS ARM64 passed 309 backend and 32 inventory browser tests on fresh repeat runs, plus 168 frontend client tests
+and five HTTPS/authentication smoke tests. See the
+[authenticated regression checks](TESTING.md#v040-checkpoint-4c4-authenticated-regression).
 React authentication follows in 4D and integrated security validation in 4E.
 
 See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and

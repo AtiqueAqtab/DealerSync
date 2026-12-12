@@ -17,7 +17,7 @@ async function safeAlert(page: Page, message: string) {
     await expect(page.locator('body')).not.toContainText(sensitive);
 }
 
-test('mapping list server failure recovers through Refresh', async ({page, request, inventory}) => {
+test('mapping list server failure recovers through Refresh', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, false);
     await page.route(mappingsUrl, (route) => route.fulfill({status: 503, contentType: 'application/json',
         headers: {'X-Correlation-ID': reference},
@@ -39,7 +39,7 @@ test('mapping list server failure recovers through Refresh', async ({page, reque
     await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('mapping creation network failure retains inputs and permits one manual retry', async ({page, request, inventory}) => {
+test('mapping creation network failure retains inputs and permits one manual retry', async ({page, inventoryApi: request, inventory}) => {
     let attempts = 0;
     await page.route(mappingsUrl, (route) => {
         if (route.request().method() !== 'POST') return route.fallback();
@@ -73,7 +73,7 @@ test('mapping creation network failure retains inputs and permits one manual ret
     expect(attempts).toBe(2);
 });
 
-test('mapping verification server failure permits a successful manual verification', async ({page, request, inventory}) => {
+test('mapping verification server failure permits a successful manual verification', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, false);
     let attempts = 0;
     await page.route('**/api/sku-mappings/*/verify', (route) => {
@@ -126,7 +126,7 @@ for (const [name, status, contentType, body, message] of [
     ['HTML error', 400, 'text/html', `<pre>${sensitive}</pre>`, 'The request could not be accepted. Check the input and try again.'],
     ['malformed success JSON', 200, 'application/json', `{"error":"${sensitive}`, 'DealerSync returned an invalid response. Try again; if the problem continues, contact the application maintainer.'],
 ] as const) {
-    test(`${name} clears approved downloads and recovers with the selected files`, async ({page, request, inventory}) => {
+    test(`${name} clears approved downloads and recovers with the selected files`, async ({page, inventoryApi: request, inventory}) => {
         await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
         await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
         const approved = page.getByRole('button', {name: 'Download Approved Shopify CSV', exact: true});
@@ -153,7 +153,7 @@ for (const [name, status, contentType, body, message] of [
     });
 }
 
-test('dashboard history server failure recovers through sidebar re-entry', async ({page, request, inventory}) => {
+test('dashboard history server failure recovers through sidebar re-entry', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await uploadInventory(page, inventory, 'lightspeed-suppliers.csv');
     const historyUrl = '**/api/reconciliation/history';

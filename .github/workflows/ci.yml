@@ -23,6 +23,7 @@ jobs:
     env:
       DOTNET_ENVIRONMENT: Testing
       ASPNETCORE_ENVIRONMENT: Testing
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       # Unreachable fallback only. Testcontainers replaces this; E2E generates its own connection.
       ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test
@@ -61,13 +62,25 @@ jobs:
       - name: Verify isolated HTTPS infrastructure
         run: |
           mkdir -p TestResults
-          npm --prefix frontend run test:e2e:https 2>&1 | tee TestResults/e2e-https.log
+          npm --prefix frontend run test:e2e:https 2>&1 | awk '
+            /^\[browser (test|summary)\]/ { print; print > "TestResults/e2e-https.txt"; next }
+            { print }
+          '
       - name: Test backend, including populated migration upgrade
-        run: dotnet test --no-build --no-restore --logger 'trx;LogFileName=backend.trx' --results-directory TestResults
+        run: dotnet test --no-build --no-restore
+      - name: Test frontend API clients
+        working-directory: frontend
+        env:
+          DEALERSYNC_E2E_RUN_ID: client-foundation
+          DEALERSYNC_E2E_BASE_URL: http://127.0.0.1:1
+        run: npx --no-install playwright test
       - name: Run isolated browser acceptance tests
         run: |
           mkdir -p TestResults
-          npm --prefix frontend run test:e2e 2>&1 | tee TestResults/e2e.log
+          npm --prefix frontend run test:e2e 2>&1 | awk '
+            /^\[browser (test|summary)\]/ { print; print > "TestResults/e2e.txt"; next }
+            { print }
+          '
       - name: Check whitespace
         run: |
           base=$(git rev-parse --verify HEAD^)
@@ -89,14 +102,13 @@ jobs:
             echo 'Test server processes remain.'
             exit 1
           fi
-      - name: Retain test results and browser diagnostics
+      - name: Retain browser test names and outcomes
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dealersync-test-results
           path: |
-            TestResults/
-            frontend/playwright-report/
-            frontend/test-results/
+            TestResults/e2e-https.txt
+            TestResults/e2e.txt
           retention-days: 7
           if-no-files-found: warn

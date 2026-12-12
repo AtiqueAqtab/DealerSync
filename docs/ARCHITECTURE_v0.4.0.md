@@ -115,6 +115,12 @@ transition response can replace or delete a newer browser cookie. The 4D client 
 and recheck session status after uncertain failures. An interrupted response can leave a committed session
 without a usable browser cookie.
 
+Backend integration tests and Chromium acceptance tests sign in through the production endpoints against disposable
+PostgreSQL. Each client or browser context gets a separate revocable session and a fresh antiforgery token after
+login. Browser-only fixture code adds the request header for same-origin API writes until React owns that behavior
+in 4D. Negative tests can omit or replace the header. The authenticated runner keeps secret-bearing diagnostics
+out of retained artifacts. See the [test setup and commands](TESTING.md#v040-checkpoint-4c4-authenticated-regression).
+
 The 30-minute idle and 12-hour absolute defaults remain in use. The existing 365-day configuration ceiling
 is unchanged pending a policy decision. A 24-hour ceiling would cap misconfiguration at a day while
 allowing the approved 12-hour shift. Recovery ownership, session retention, password blocklist maintenance,
