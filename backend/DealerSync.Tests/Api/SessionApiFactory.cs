@@ -37,15 +37,29 @@ public sealed class SessionApiFactory : WebApplicationFactory<Program>, IAsyncLi
 
     public async Task InitializeAsync()
     {
-        await domain.InitializeAsync();
-        await using var scope = Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<DealerSyncIdentityDbContext>().Database.MigrateAsync();
+        try
+        {
+            await domain.InitializeAsync();
+            await using var scope = Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<DealerSyncIdentityDbContext>().Database.MigrateAsync();
+        }
+        catch
+        {
+            await ((IAsyncLifetime)this).DisposeAsync();
+            throw;
+        }
     }
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        await DisposeAsync();
-        await ((IAsyncLifetime)domain).DisposeAsync();
+        try
+        {
+            await DisposeAsync();
+        }
+        finally
+        {
+            await ((IAsyncLifetime)domain).DisposeAsync();
+        }
     }
 
     internal async Task<(Guid Id, string Stamp)> CreateUserAsync()

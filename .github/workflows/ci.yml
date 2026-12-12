@@ -90,13 +90,35 @@ jobs:
       - name: Verify test cleanup
         if: always()
         run: |
-          # Read-only check: cleanup belongs to the existing runner and Testcontainers.
-          for label in com.dealersync.e2e.run com.dealersync.upgrade-test org.testcontainers=true; do
-            remaining=$(docker ps -aq --filter "label=$label")
-            if [ -n "$remaining" ]; then
-              echo "Test containers remain for $label; inspect cleanup logs."
+          # Databases should already be gone. Only Ryuk has an asynchronous shutdown.
+          docker_rows() {
+            docker ps -a --filter "label=$1" --format '{{.ID}} {{.Image}} {{.Names}} {{.Status}}'
+          }
+          for label in com.dealersync.e2e.run com.dealersync.upgrade-test; do
+            remaining=$(docker_rows "$label")
+            if [[ -n "$remaining" ]]; then
+              printf 'Test containers remain for %s:\n%s\n' "$label" "$remaining"
               exit 1
             fi
+          done
+          deadline=$((SECONDS + 25))
+          while true; do
+            remaining=$(docker_rows org.testcontainers=true)
+            if [[ -z "$remaining" ]]; then
+              break
+            fi
+            while read -r id image name status; do
+              if [[ ! "$image" =~ ^testcontainers/ryuk[:@] ||
+                    ! "$name" =~ ^testcontainers-ryuk-[0-9a-f-]{36}$ ]]; then
+                printf 'Test container remains: %s %s %s %s\n' "$id" "$image" "$name" "$status"
+                exit 1
+              fi
+            done <<< "$remaining"
+            if (( SECONDS >= deadline )); then
+              printf 'Testcontainers reaper did not exit:\n%s\n' "$remaining"
+              exit 1
+            fi
+            sleep 1
           done
           if pgrep -f '[D]ealerSync.Api.dll --urls https?://127[.]0[.]0[.]1|[v]ite/bin/vite.js --config e2e/vite.config.ts'; then
             echo 'Test server processes remain.'

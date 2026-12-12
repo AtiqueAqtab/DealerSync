@@ -54,8 +54,23 @@ with the API's status codes and correlation IDs to investigate a failure. CI ret
 Data Protection keys, and the owned PostgreSQL container are removed during teardown.
 
 This checkpoint restores the backend and browser regression gates. See the roadmap for recorded local results.
-Ubuntu Chromium trust remains unverified. React authentication and CSRF integration are 4D work. Final
-Milestone 4 security validation follows in 4E.
+On Ubuntu 24.04, [the first published 4C.4 run](https://github.com/AtiqueAqtab/DealerSync/actions/runs/48931658572)
+passed all five HTTPS and authentication smoke tests. It stopped after one backend startup test failed, before
+the frontend client and inventory browser steps. React authentication and CSRF integration are 4D work.
+Final Milestone 4 security validation follows in 4E.
+
+The invalid session policy tests launch the real API entry point in a temporary directory. Each case checks
+the exit status, the validation exception and policy message, and that the API never listens. The tests use an
+unreachable loopback connection and need no database container. From the root, after building, run:
+
+```bash
+dotnet test --no-build --no-restore --filter FullyQualifiedName~InvalidSessionPolicyFailsStartup
+```
+
+Integration fixtures dispose their owned PostgreSQL containers on setup failures as well as normal teardown.
+The CI gate fails immediately for leftover database containers or other unexpected Testcontainers containers.
+It gives the Ryuk helper up to 25 seconds to finish its asynchronous shutdown, then fails with container
+details if the helper is still present.
 
 ## v0.4.0 Checkpoint 4C.3 login, logout, and abuse prevention
 
@@ -180,7 +195,7 @@ npm --prefix frontend run test:e2e:https
 npm --prefix frontend run test:e2e
 ```
 
-The first command runs four HTTPS smoke checks and the 4C.3 authentication smoke. The second runs the existing client and inventory browser suites.
+The first command runs four HTTPS checks and one authentication smoke test. The second runs the inventory browser suite.
 CI runs the smoke command before the backend regression gate so transitional backend failures do not prevent
 HTTPS verification.
 
@@ -189,8 +204,7 @@ Both services bind to loopback. Chromium receives the CA in the preferences of a
 is deleted after each test. Vite supplies the CA explicitly to its upstream HTTPS agent. Playwright's Node
 process receives the public CA for direct API requests used by the existing tests. TLS verification stays enabled.
 The Chromium profile preference is an implementation detail of the pinned browser. Repeat the smoke tests
-when upgrading Playwright or Chromium. This mechanism was verified on macOS ARM64. Ubuntu 24.04 remains
-unverified until the GitHub Actions smoke job runs. If a Chromium build stops honoring profile trust, an
+when upgrading Playwright or Chromium. This mechanism passed on macOS ARM64 and in the linked Ubuntu 24.04 smoke run. If a Chromium build stops honoring profile trust, an
 isolated Linux NSS database is an alternative to evaluate. Keep developer keychains and system trust untouched.
 
 After verifying the owned PostgreSQL container and database name, the runner applies the existing migrations

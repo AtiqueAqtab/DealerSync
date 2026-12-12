@@ -40,15 +40,23 @@ public class DealerSyncApiFactory :
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
-        using var scope = Services.CreateScope();
-        var domain = scope.ServiceProvider.GetRequiredService<DealerSyncDbContext>();
-        var identity = scope.ServiceProvider.GetRequiredService<DealerSyncIdentityDbContext>();
-        const string verifyDatabase = "SELECT current_database() AS \"Value\"";
-        Assert.Equal(_database, await domain.Database.SqlQueryRaw<string>(verifyDatabase).SingleAsync());
-        Assert.Equal(_database, await identity.Database.SqlQueryRaw<string>(verifyDatabase).SingleAsync());
-        await domain.Database.MigrateAsync();
-        await identity.Database.MigrateAsync();
+        try
+        {
+            await _postgres.StartAsync();
+            using var scope = Services.CreateScope();
+            var domain = scope.ServiceProvider.GetRequiredService<DealerSyncDbContext>();
+            var identity = scope.ServiceProvider.GetRequiredService<DealerSyncIdentityDbContext>();
+            const string verifyDatabase = "SELECT current_database() AS \"Value\"";
+            Assert.Equal(_database, await domain.Database.SqlQueryRaw<string>(verifyDatabase).SingleAsync());
+            Assert.Equal(_database, await identity.Database.SqlQueryRaw<string>(verifyDatabase).SingleAsync());
+            await domain.Database.MigrateAsync();
+            await identity.Database.MigrateAsync();
+        }
+        catch
+        {
+            await ((IAsyncLifetime)this).DisposeAsync();
+            throw;
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -73,10 +81,13 @@ public class DealerSyncApiFactory :
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        // Dispose of the test server
-        Dispose();
-
-        // Stop and remove the temporary database container
-        await _postgres.DisposeAsync();
+        try
+        {
+            await DisposeAsync();
+        }
+        finally
+        {
+            await _postgres.DisposeAsync();
+        }
     }
 }

@@ -1,5 +1,4 @@
 using DealerSync.Tests.Fixtures;
-using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
@@ -31,36 +30,11 @@ public class DatabaseFailureApiTests(DealerSyncApiFactory database) : IClassFixt
     [InlineData(" ")]
     public async Task MissingConnection_FailsStartupWithoutConnectionDetails(string? connection)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "dealersync-missing-config-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        var start = new ProcessStartInfo("dotnet")
-        {
-            WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        start.ArgumentList.Add(typeof(Program).Assembly.Location);
-        start.ArgumentList.Add("--urls");
-        start.ArgumentList.Add("http://127.0.0.1:0");
-        start.Environment.Clear();
-        foreach (var key in new[] {"PATH", "HOME", "DOTNET_ROOT", "DOTNET_CLI_HOME", "TMPDIR"})
-            if (Environment.GetEnvironmentVariable(key) is { } value) start.Environment[key] = value;
-        start.Environment["DOTNET_ENVIRONMENT"] = "Testing";
-        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Testing";
-        if (connection is not null) start.Environment["ConnectionStrings__DefaultConnection"] = connection;
-        using var process = Process.Start(start)!;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        try
-        {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.WaitForExitAsync(deadline.Token);
-            Assert.NotEqual(0, process.ExitCode);
-            Assert.Contains("Database connection string 'DefaultConnection' is missing.", await stderr + await stdout);
-        }
-        finally
-        {
-            if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); }
-            Directory.Delete(directory, recursive: true);
-        }
+        var settings = new Dictionary<string, string>();
+        if (connection is not null) settings["ConnectionStrings__DefaultConnection"] = connection;
+        var (exitCode, output) = await ApiStartupProcess.RunAsync(settings);
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("Database connection string 'DefaultConnection' is missing.", output);
     }
 
     [Theory]

@@ -370,7 +370,8 @@ See the [runtime verification and local results](TESTING.md#v040-checkpoint-4b3-
 sessions, account disablement, session-bound antiforgery, and a final session check before reconciliation results
 are sent. 4C.3 adds HTTPS login, passive session status, logout, and login abuse controls.
 4C.1a adds disposable HTTPS browser and API infrastructure. The [HTTPS smoke suite](TESTING.md#v040-checkpoint-4c1a-trusted-https-test-infrastructure)
-passed on macOS ARM64. Ubuntu verification remains pending. 4C.4 restores the legacy backend and inventory
+passed on macOS ARM64 and on Ubuntu 24.04 in GitHub Actions run `48931658572`. The published run stopped at
+a backend test failure before the inventory browser suite. 4C.4 restores the legacy backend and inventory
 browser workflows using real login, revocable sessions, and paired antiforgery tokens. Local validation on
 macOS ARM64 passed 309 backend and 32 inventory browser tests on fresh repeat runs, plus 168 frontend client tests
 and five HTTPS/authentication smoke tests. See the

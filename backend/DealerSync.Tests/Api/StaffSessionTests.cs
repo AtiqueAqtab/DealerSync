@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -480,19 +479,6 @@ public class StaffSessionTests(SessionApiFactory database) : IClassFixture<Sessi
         Assert.DoesNotContain("approvedInventoryExport", body);
         Assert.DoesNotContain("inventoryUpdatesGenerated", body);
         Assert.Equal(before + 1, await HistoryCount());
-    }
-
-    [Theory]
-    [InlineData("00:00:00", "12:00:00")]
-    [InlineData("13:00:00", "12:00:00")]
-    public void InvalidSessionPolicyFailsStartup(string idle, string absolute)
-    {
-        using var host = database.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["StaffSessions:IdleTimeout"] = idle, ["StaffSessions:AbsoluteLifetime"] = absolute
-            })));
-        Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => host.CreateClient());
     }
 
     private async Task<int> HistoryCount()
