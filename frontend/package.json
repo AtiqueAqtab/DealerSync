@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:e2e": "npm run test:e2e:types && node ../scripts/e2e/run.mjs",
+    "test:e2e:https": "npm run test:e2e:types && node ../scripts/e2e/run.mjs --smoke",
     "test:e2e:types": "tsc -p tsconfig.e2e.json"
   },
   "dependencies": {

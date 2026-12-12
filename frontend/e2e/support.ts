@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {expect, test as base} from '@playwright/test';
 import type {APIRequestContext, Page} from '@playwright/test';
 import type {ReconciliationDetailedResponse} from '../src/types/reconciliation';
+import {withHttpsProfile} from './https-profile';
 import type {SkuMapping} from '../src/types/skuMapping';
 
 interface InventoryCase {
@@ -13,6 +14,8 @@ interface InventoryCase {
 }
 
 export const test = base.extend<{inventory: InventoryCase; networkGuard: void}>({
+    context: async ({baseURL, headless}, provide) =>
+        withHttpsProfile({baseURL, headless, serviceWorkers: 'block', acceptDownloads: true}, true, provide),
     inventory: async ({baseURL}, provide, testInfo) => {
         // Stable within an attempt, distinct across tests, repeats, and runner invocations.
         const identity = [process.env.DEALERSYNC_E2E_RUN_ID, baseURL,

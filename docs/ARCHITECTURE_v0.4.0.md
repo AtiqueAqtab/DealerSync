@@ -54,6 +54,12 @@ and 12-hour policies describe the future session lifecycle. This checkpoint only
 Recovery ownership, session retention, password blocklist maintenance, deployment configuration, and business
 authorization remain open.
 
+4C.1a runs Kestrel and Vite on separate HTTPS loopback ports. Each run creates a private CA and separate
+server certificates. Chromium loads that CA as a trust anchor in its disposable profile. Vite uses a dedicated
+Node HTTPS agent that trusts the run CA for API requests. Both clients still check hostnames. The runner
+isolates the API's Data Protection key directory and checks the disposable database separately from liveness.
+This configuration is specific to the test runner. Deployment TLS and key management remain open.
+
 ### Administrator bootstrap and recovery
 
 An authorized host operator runs the API executable in `bootstrap-admin` mode. It uses the existing Identity

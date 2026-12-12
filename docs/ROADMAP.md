@@ -369,6 +369,9 @@ See the [runtime verification and local results](TESTING.md#v040-checkpoint-4b3-
 4C.1 adds default-deny cookie authentication and header-only CSRF checks over HTTPS. The application cannot
 accept session tickets yet. Server-side sessions follow in 4C.2, sign-in and abuse controls in 4C.3, and authenticated
 regression validation in 4C.4. See [4C.1 validation](TESTING.md#v040-checkpoint-4c1-authentication-and-csrf-foundation).
+4C.1a adds disposable HTTPS browser and API infrastructure. The [HTTPS smoke suite](TESTING.md#v040-checkpoint-4c1a-trusted-https-test-infrastructure)
+passed on macOS ARM64. Ubuntu verification remains pending. Legacy browser cases now start over HTTPS and reach
+the authentication boundary. They need signed-in fixtures from 4C.4 to exercise inventory workflows again.
 React authentication follows in 4D and integrated security validation in 4E.
 
 See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and

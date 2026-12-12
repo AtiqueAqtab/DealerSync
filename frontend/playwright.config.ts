@@ -1,14 +1,15 @@
 import {defineConfig, devices} from '@playwright/test';
 
 const baseURL = process.env.DEALERSYNC_E2E_BASE_URL;
+const clientOnly = process.env.DEALERSYNC_E2E_RUN_ID === 'client-foundation' && baseURL === 'http://127.0.0.1:1';
 if (!process.env.DEALERSYNC_E2E_RUN_ID || !baseURL ||
-    !/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL)) {
+    (!clientOnly && !/^https:\/\/127\.0\.0\.1:\d+$/.test(baseURL))) {
     throw new Error('Run npm run test:e2e so the isolated environment is created first.');
 }
 
 export default defineConfig({
     testDir: './e2e',
-    testMatch: '*.spec.ts',
+    testMatch: clientOnly ? ['api-client.spec.ts', 'api-metadata.spec.ts'] : '*.spec.ts',
     fullyParallel: false,
     workers: 1,
     retries: 0,

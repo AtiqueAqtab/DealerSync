@@ -45,11 +45,10 @@ jobs:
           dotnet tool restore
           dotnet restore
           npm --prefix frontend ci
-      - name: Build and test backend, including populated migration upgrade
+      - name: Build backend and verify runtime
         run: |
           dotnet build --no-restore
           bash scripts/verify-runtime.sh
-          dotnet test --no-build --no-restore --logger 'trx;LogFileName=backend.trx' --results-directory TestResults
       - name: Build and check frontend
         run: |
           npm --prefix frontend run build
@@ -59,6 +58,12 @@ jobs:
         run: |
           cd frontend
           npx --no-install playwright install --with-deps chromium
+      - name: Verify isolated HTTPS infrastructure
+        run: |
+          mkdir -p TestResults
+          npm --prefix frontend run test:e2e:https 2>&1 | tee TestResults/e2e-https.log
+      - name: Test backend, including populated migration upgrade
+        run: dotnet test --no-build --no-restore --logger 'trx;LogFileName=backend.trx' --results-directory TestResults
       - name: Run isolated browser acceptance tests
         run: |
           mkdir -p TestResults
@@ -80,7 +85,7 @@ jobs:
               exit 1
             fi
           done
-          if pgrep -f '[D]ealerSync.Api.dll --urls http://127.0.0.1|[v]ite/bin/vite.js --config e2e/vite.config.ts'; then
+          if pgrep -f '[D]ealerSync.Api.dll --urls https?://127[.]0[.]0[.]1|[v]ite/bin/vite.js --config e2e/vite.config.ts'; then
             echo 'Test server processes remain.'
             exit 1
           fi

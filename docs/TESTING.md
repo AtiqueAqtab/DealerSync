@@ -5,6 +5,59 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Checkpoint 4C.1a trusted HTTPS test infrastructure
+
+From the repository root, use the patched SDK described in the [README](../README.md#net-runtime-for-the-v040-development-branch),
+the pinned Node release, Docker, OpenSSL, and the repository's Playwright Chromium. Use `npm --prefix frontend ci`
+and, from `frontend/`, `npx --no-install playwright install chromium` if the frontend dependencies or browser are missing.
+On Ubuntu CI, the existing Playwright setup also installs the Linux browser libraries.
+
+```bash
+npm --prefix frontend run test:e2e:https
+npm --prefix frontend run test:e2e
+```
+
+The first command runs four HTTPS smoke checks. The second runs the existing client and inventory browser suites.
+CI runs the smoke command before the backend regression gate so transitional backend failures do not prevent
+HTTPS verification.
+
+The runner generates a one-day CA and separate Kestrel and Vite certificates with `127.0.0.1` in their SANs.
+Both services bind to loopback. Chromium receives the CA in the preferences of a fresh persistent profile that
+is deleted after each test. Vite supplies the CA explicitly to its upstream HTTPS agent. Playwright's Node
+process receives the public CA for direct API requests used by the existing tests. TLS verification stays enabled.
+The Chromium profile preference is an implementation detail of the pinned browser. Repeat the smoke tests
+when upgrading Playwright or Chromium. This mechanism was verified on macOS ARM64. Ubuntu 24.04 remains
+unverified until the GitHub Actions smoke job runs. If a Chromium build stops honoring profile trust, an
+isolated Linux NSS database is an alternative to evaluate. Keep developer keychains and system trust untouched.
+
+After verifying the owned PostgreSQL container and database name, the runner applies the existing migrations
+with explicit `DealerSyncDbContext` and `DealerSyncIdentityDbContext` selections. A separate SQL query checks
+required domain and Identity tables. Direct API and proxied `/api/health` requests then confirm HTTPS readiness.
+The runner creates no employee accounts.
+
+The run directory sits outside the repository and CI artifact paths. It holds the CA, private keys, browser
+profiles, and the API's temporary home for Data Protection. The smoke command confirms an antiforgery request
+creates a key in that home. Browser traces, screenshots, and video are disabled for the smoke cases. The runner
+closes its process groups, removes its labelled tmpfs PostgreSQL container, and deletes its run directory.
+Normal exit, an assertion failure, and SIGINT were checked locally. Abrupt termination such as SIGKILL can
+prevent in-process cleanup.
+
+All four smoke cases passed locally. Chromium accepted the trusted chain, rejected it without the CA, and rejected
+a trusted issuer with a mismatched leaf SAN. Vite forwarded requests with the right CA and returned 502 when a
+second proxy used an unrelated CA. Chromium observed secure, HttpOnly, SameSite=Lax antiforgery cookies and
+the real API returned a correlated 401 for anonymous business access.
+
+The backend build and runtime verifier passed on SDK `10.0.405` with both shared runtimes at `10.0.16`.
+Both EF model checks and all 27 security tests passed. The full backend run had 160 passes and 86 failures
+from legacy HTTP fixtures. The frontend production build, ESLint, and application and E2E TypeScript checks
+passed. All 162 API client tests passed. All 32 existing browser cases ran over HTTPS and failed at the expected
+authentication boundary or in a workflow that depends on authorized responses. They retain their original assertions.
+No new GitHub Actions result is claimed.
+
+In 4C.4, adapt the backend and Playwright fixtures to sign in through the real API using disposable accounts,
+send paired CSRF headers on unsafe requests, and keep separate anonymous tests. Re-run the existing inventory
+and CSV assertions on that authenticated stack.
+
 ## v0.4.0 Checkpoint 4C.1 authentication and CSRF foundation
 
 The API now requires HTTPS and authentication for business requests. The health endpoint responds without
@@ -47,11 +100,7 @@ Node verified the connection when configured with that CA and rejected the chain
 Chromium also rejected the untrusted chain with verification enabled. Trusting the chain inside an isolated
 Chromium test environment remains open on macOS and Ubuntu. No system trust settings were changed.
 
-Resolve Chromium trust early in 4C.4. Use a per-run CA, validate the API upstream with that CA in the Vite
-process, isolate Data Protection keys, and replace the history readiness poll with liveness and an independent
-test database check. Then apply both contexts in disposable databases, sign in via real endpoints in the test
-fixtures and attach paired CSRF headers to unsafe requests. Keep anonymous and missing-token tests explicit
-and retain the existing inventory and CSV assertions.
+Checkpoint 4C.1a addresses HTTPS and readiness as described above. The 4C.1 results are historical.
 
 ## v0.4.0 Checkpoint 4B.3 runtime security baseline
 

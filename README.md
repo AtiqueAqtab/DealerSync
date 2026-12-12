@@ -629,7 +629,18 @@ environment variables, and terminal recording.
 A successful run creates the account and assigns the `Administrator` role. Further attempts against the same
 database are rejected even if the account is later deleted or disabled. The command exits without serving HTTP
 or applying migrations. See [bootstrap checks and recovery limits](docs/TESTING.md#v040-milestone-4-checkpoint-4b2).
-This branch still serves an unauthenticated API for isolated development.
+The v0.4.0 branch requires HTTPS for business endpoints and rejects session tickets until server-side validation
+is available. The HTTP instructions above apply to the published v0.3.0 tag.
+
+With the patched SDK, pinned Node, Docker, OpenSSL, and Playwright Chromium available, run the isolated HTTPS
+smoke suite from the repository root:
+
+```bash
+npm --prefix frontend run test:e2e:https
+```
+
+The runner creates its own database and certificate trust. See the [HTTPS test setup](docs/TESTING.md#v040-checkpoint-4c1a-trusted-https-test-infrastructure)
+for certificate handling, platform requirements, and the current acceptance-suite results.
 
 ### Start the frontend and try synthetic inventory
 
