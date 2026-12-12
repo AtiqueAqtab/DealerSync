@@ -1,6 +1,6 @@
 # v0.4.0 architecture proposal
 
-Status: Checkpoint 4A approved the local Identity design described below. Checkpoints 4B.1 and 4B.2 add persistence and host-local administrator bootstrap.
+Status: Checkpoint 4A approved the local Identity design described below. Checkpoints 4B.1 and 4B.2 add persistence and host-local administrator bootstrap. Checkpoint 4B.3 establishes the .NET runtime baseline.
 Staff access and the business policies in this proposal still require review.
 See the [nine delivery milestones](ROADMAP.md#v040--reliability-security-and-workflow-improvements) for sequencing.
 
@@ -123,6 +123,12 @@ PostgreSQL private. Keep development Vite separate from the eventual pilot runti
 private reverse proxy, certificate ownership, trusted forwarded headers/hosts, firewall rules, service identity, secrets,
 Data Protection key storage, and backup/restore procedures before changing listeners. No public/cloud rollout is approved.
 Extend existing CI; any deployment promotion needs a reviewed target and separate authorization.
+
+The v0.4.0 development branch uses SDK `10.0.405` with same-feature-band patch roll-forward. Both shared
+frameworks must resolve to stable .NET 10 patches at or above `10.0.16`. CI checks the built API's framework
+resolution after the build. A deployment host needs its own patched runtime verification. Review Microsoft
+security releases and raise the SDK and runtime floors together when a new advisory requires it.
+[Microsoft .NET 10.0.16 release](https://github.com/dotnet/dotnet/releases/tag/v10.0.405)
 
 | Decision | Status / required review |
 | --- | --- |

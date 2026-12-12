@@ -5,6 +5,45 @@ The first Playwright test uploads two synthetic inventory files through the Reac
 The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 154 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
 
+## v0.4.0 Checkpoint 4B.3 runtime security baseline
+
+CI installs the SDK from `global.json`. After building the API, it runs `bash scripts/verify-runtime.sh`
+before the backend tests. The script builds a small probe and runs it with the API's Debug runtime configuration
+and dependency manifest. It checks both framework versions from the .NET host's resolved dependency paths.
+The probe starts without HTTP or database access. It checks stable versions numerically and requires .NET 10.0
+patch 16 or later. An installed patch alone does not satisfy this check if the host selects an older version.
+
+For local verification, use the [SDK setup in the README](../README.md#net-runtime-for-the-v040-development-branch).
+From the repository root, run the commands below with Docker and the pinned Node version available.
+The unreachable connection is a fallback. Testcontainers and the E2E runner supply disposable connections.
+
+```bash
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing
+export ConnectionStrings__DefaultConnection='Host=127.0.0.1;Port=1;Database=dealersync_tests_unused;Username=test;Password=test'
+dotnet tool restore
+dotnet build
+bash scripts/verify-runtime.sh
+for context in DealerSyncDbContext DealerSyncIdentityDbContext; do
+  dotnet ef migrations has-pending-model-changes --no-build --context "$context" \
+    --project backend/DealerSync.Infrastructure --startup-project backend/DealerSync.Api
+done
+dotnet test --no-build --verbosity quiet
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run test:e2e:types
+npm --prefix frontend run test:e2e
+git diff --check
+```
+
+The local regression used a checksum-verified temporary Apple Silicon SDK `10.0.405`. Both shared frameworks
+resolved to `10.0.16`. With `10.0.12` and `10.0.16` installed side by side in a temporary host layout, the verifier
+passed the normal selection and failed when a test runtime configuration forced `10.0.12`.
+
+The backend build passed without warnings or errors. All 219 backend tests passed, including the 15 focused
+bootstrap and migration cases. Neither context had pending model changes. The frontend build, application and
+E2E TypeScript, and ESLint passed with Node `24.22.1` and npm `11.19.1`. Playwright passed 154 API client tests
+and 32 browser acceptance tests. Whitespace and owned-resource cleanup passed. These checks ran locally.
+
 ## v0.4.0 Milestone 4 Checkpoint 4B.2
 
 Use the [bootstrap command](../README.md#create-the-first-administrator-on-the-v040-development-branch)
@@ -59,10 +98,7 @@ owned-resource cleanup passed. These are local results.
 
 The verification host had SDK `10.0.401` and both `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` at
 `10.0.12`. Identity, EF Core, EF Design, and EF CLI use `10.0.16`, and the Npgsql EF provider uses `10.0.0`.
-CI uses `global.json` with SDK patch roll-forward. Review an explicit patched-runtime baseline for local
-and CI use before enabling authentication. The shared ASP.NET Core runtime needs `10.0.16` or a later supported
-.NET 10 patch for [CVE-2026-136581](https://github.com/advisories/GHSA-47j5-f64q-w7xc).
-Use `dotnet --list-runtimes` on the target host to verify what is installed.
+See [4B.3](#v040-checkpoint-4b3-runtime-security-baseline) for the subsequent patched-runtime verification.
 
 ## v0.4.0 Milestone 4 Checkpoint 4B.1
 
@@ -632,7 +668,7 @@ Assertions check the backend summary and per-product contract, rendered quantiti
 ## Requirements
 
 - macOS or Linux, with Node `24.22.1` from `.node-version` (bundled npm `11.19.1`).
-- .NET SDK `10.0.401` (same-feature-band patches allowed by `global.json`). Run `dotnet tool restore` at the root for the checked-out branch, then confirm `dotnet ef --version`. Checkpoint 4B.1 uses `10.0.16`; the v0.3.0 tag uses `10.0.12`.
+- .NET SDK selected by the checkout’s `global.json` (`10.0.405` for 4B.3 and `10.0.401` for v0.3.0, with same-feature-band patch roll-forward). Run `dotnet tool restore` at the root for the checked-out branch, then confirm `dotnet ef --version`. Checkpoint 4B.1 uses `10.0.16`; the v0.3.0 tag uses `10.0.12`.
 - A running Docker daemon. The first run may download `postgres:17`.
 - Frontend dependencies and Playwright's Chromium browser.
 

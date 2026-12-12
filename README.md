@@ -498,6 +498,35 @@ dotnet build
 npm --prefix frontend ci
 ```
 
+### .NET runtime for the v0.4.0 development branch
+
+The tools table above applies to the published v0.3.0 tag. The v0.4.0 development branch uses SDK `10.0.405`
+or a later patch in the `10.0.4xx` feature band. SDK `10.0.405` includes both required shared frameworks at
+`10.0.16`. DealerSync remains on `net10.0`. See the [Microsoft release notes](https://github.com/dotnet/dotnet/releases/tag/v10.0.405)
+and [CVE-2026-136581 advisory](https://github.com/advisories/GHSA-47j5-f64q-w7xc).
+
+On an Apple Silicon Mac, download the Arm64 SDK archive for `10.0.405` from the
+[official .NET download page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Compare
+`shasum -a 512 ~/Downloads/dotnet-sdk-10.0.405-osx-arm64.tar.gz` with Microsoft's published checksum before
+extracting it. From the development branch's repository root, run:
+
+```bash
+mkdir -p "$HOME/.dotnet/dealersync-10.0.405"
+tar -xzf "$HOME/Downloads/dotnet-sdk-10.0.405-osx-arm64.tar.gz" -C "$HOME/.dotnet/dealersync-10.0.405"
+export DOTNET_ROOT="$HOME/.dotnet/dealersync-10.0.405"
+export PATH="$DOTNET_ROOT:$PATH"
+export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+dotnet --version
+dotnet --list-runtimes
+dotnet tool restore
+dotnet build
+bash scripts/verify-runtime.sh
+```
+
+The exports apply to the current shell. The verifier reports the versions selected for the API. Both
+`Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` must resolve to stable `10.0.16` or later .NET 10
+patches. This baseline applies to development and CI. Authentication and staff access remain pending.
+
 ### Database configuration and startup
 
 Create an ignored `.env` at the repository root. Set `POSTGRES_PASSWORD` to a long random local password; do not use

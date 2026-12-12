@@ -48,6 +48,7 @@ jobs:
       - name: Build and test backend, including populated migration upgrade
         run: |
           dotnet build --no-restore
+          bash scripts/verify-runtime.sh
           dotnet test --no-build --no-restore --logger 'trx;LogFileName=backend.trx' --results-directory TestResults
       - name: Build and check frontend
         run: |
