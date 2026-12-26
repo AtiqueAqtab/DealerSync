@@ -2,8 +2,48 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 168 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 252 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
 
+
+## v0.4.0 Checkpoint 4D.1 frontend authentication foundation
+
+The new auth client and controller run in memory. The React provider is ready for application integration in
+4D.2. The existing browser inventory fixtures still sign in and supply CSRF headers through the test harness.
+
+Run the focused tests with the pinned Node version from the repository root:
+
+```bash
+(cd frontend && DEALERSYNC_E2E_RUN_ID=client-foundation \
+  DEALERSYNC_E2E_BASE_URL=http://127.0.0.1:1 npx --no-install playwright test auth-client.spec.ts auth-state.spec.ts)
+```
+
+These tests use synthetic responses and deferred promises in a Node worker. They cover auth response validation,
+empty logout responses, bounded Retry-After metadata, same-origin requests, multipart preservation, shared
+token acquisition, cancellation, generation changes, and uncertain login and logout outcomes.
+
+The initial 4D.1 run passed 218 client tests (168 existing and 50 new), 309 backend tests, 32 inventory browser
+tests, and five trusted HTTPS/authentication tests. The backend and frontend builds, runtime verification,
+both EF model checks, lint, and E2E TypeScript also passed. All 564 tests passed without skips. Use the
+full regression commands below to repeat these checks. The browser suites still exercise the existing
+application shell. Real UI authentication, expiry scheduling, and cross-tab coordination require later
+checkpoints.
+
+### 4D.1 independent review corrections
+
+The revised suite passed 252 client tests, including 84 focused authentication cases. The 34 additional
+cases bring the local total from 564 to 598 with 309 backend, 32 inventory browser, and five HTTPS and
+authentication checks. All passed with zero skips. The same build, runtime, model and static checks passed.
+
+The controller shares one passive session read across concurrent database failures and ambiguous 401 responses.
+A matching username and absolute deadline preserve the workspace generation. A new idle deadline alone is
+expected after activity. A changed account or absolute expiry requires a fresh decision. Matching fields cannot
+prove continuity because two sessions could share those values. The server validates the actual cookie.
+Logout and explicit invalidation take precedence over pending reads. The tests hold responses open and release
+them after a newer decision to check that stale results cannot restore access.
+
+A rejected login CSRF token triggers a session check before staff can submit again. Tests count writes to ensure
+the controller never resends credentials or repeats a failed operation. Deadline comparisons cover offsets
+and differences as small as one 100-nanosecond tick.
 
 ## v0.4.0 Checkpoint 4C.4 authenticated regression
 

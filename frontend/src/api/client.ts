@@ -5,12 +5,13 @@ export class ApiError extends Error {
     readonly kind: ApiErrorKind;
     readonly code?: string;
     readonly correlationId?: string;
+    readonly retryAfterSeconds?: number;
 
     constructor(
         status: number,
         message: string,
         kind: ApiErrorKind = status === 0 ? "network" : "http",
-        metadata: {code?: unknown; correlationId?: unknown} = {},
+        metadata: {code?: unknown; correlationId?: unknown; retryAfter?: unknown} = {},
     ) {
         super(message);
 
@@ -20,6 +21,11 @@ export class ApiError extends Error {
         this.code = kind === "http" && supportedCode(status, metadata.code) ? metadata.code : undefined;
         this.correlationId = kind !== "network" && status > 0 && validCorrelationId(metadata.correlationId)
             ? metadata.correlationId : undefined;
+        if (this.code === "login_rate_limited" && typeof metadata.retryAfter === "string" &&
+            /^[0-9]{1,2}$/.test(metadata.retryAfter)) {
+            const seconds = Number(metadata.retryAfter);
+            if (seconds >= 1 && seconds <= 60) this.retryAfterSeconds = seconds;
+        }
     }
 }
 
@@ -171,7 +177,7 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
     return error instanceof ApiError ? error.message : fallback;
 }
 
-export async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function requestResponse(path: string, options: RequestInit): Promise<Response> {
     const {signal} = options;
     signal?.throwIfAborted();
     const headers = new Headers(options.headers);
@@ -205,15 +211,41 @@ export async function requestJson<T>(path: string, options: RequestInit = {}): P
             } else message = supportedMessage(response.status, body) ?? message;
         }
         signal?.throwIfAborted();
-        throw new ApiError(response.status, message, "http", {code, correlationId: correlationId(response, body)});
+        throw new ApiError(response.status, message, "http", {
+            code, correlationId: correlationId(response, body), retryAfter: response.headers.get("Retry-After"),
+        });
     }
 
+    return response;
+}
+
+function invalidResponse(response: Response): ApiError {
+    return new ApiError(response.status, "DealerSync returned an invalid response. Try again; if the problem continues, contact the application maintainer.",
+        "invalid-response", {correlationId: correlationId(response)});
+}
+
+export async function requestJson<T>(
+    path: string, options: RequestInit = {}, decode?: (body: unknown) => T,
+): Promise<T> {
+    const response = await requestResponse(path, options);
+    const {signal} = options;
+    signal?.throwIfAborted();
     try {
+        if (decode && (response.status !== 200 ||
+            !/^application\/(?:[\w.-]+\+)?json(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? ""))) {
+            throw invalidResponse(response);
+        }
         const body: unknown = await response.json();
         signal?.throwIfAborted();
-        return body as T;
+        return decode ? decode(body) : body as T;
     } catch (error) {
         preserveCancellation(error, signal);
-        throw new ApiError(response.status, "DealerSync returned an invalid response. Try again; if the problem continues, contact the application maintainer.", "invalid-response", {correlationId: correlationId(response)});
+        throw invalidResponse(response);
     }
+}
+
+export async function requestNoContent(path: string, options: RequestInit = {}): Promise<void> {
+    const response = await requestResponse(path, options);
+    options.signal?.throwIfAborted();
+    if (response.status !== 204) throw invalidResponse(response);
 }

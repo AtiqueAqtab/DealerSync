@@ -376,7 +376,10 @@ browser workflows using real login, revocable sessions, and paired antiforgery t
 macOS ARM64 passed 309 backend and 32 inventory browser tests on fresh repeat runs, plus 168 frontend client tests
 and five HTTPS/authentication smoke tests. See the
 [authenticated regression checks](TESTING.md#v040-checkpoint-4c4-authenticated-regression).
-React authentication follows in 4D and integrated security validation in 4E.
+4D.1 adds the frontend authentication transport and state controller, including session response validation,
+in-memory antiforgery tokens, and serialized login and logout in one controller. The provider is detached
+from the application shell pending review. The login UI, protected routes, and business request integration
+follow in 4D.2. Session timers and cross-tab coordination follow in 4D.3. Integrated security validation is 4E.
 
 See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and
 [4B.1 migration verification](TESTING.md#v040-milestone-4-checkpoint-4b1). The application still runs as an
