@@ -1,4 +1,5 @@
 import {expect, test} from '@playwright/test';
+import {rejectedWrite} from '../src/features/reconciliation/resultState';
 import {ApiError, apiGet, getApiErrorMessage, requestJson} from '../src/api/client';
 import {getReconciliationHistory, runReconciliation} from '../src/api/reconciliation';
 import {createSkuMapping, getSkuMapping, getSkuMappings, verifySkuMapping} from '../src/api/skuMappings';
@@ -226,19 +227,24 @@ test('existing apiGet signature and success behavior remain available', async ()
 const mappingRequest = {lightspeedPartNumber: 'SYNTHETIC-PART', shopifySku: 'SYNTHETIC-SKU'};
 const lightspeedFile = new File(['Part Number,Description,Qty\nSYNTHETIC-PART,Test,7\n'], 'lightspeed.csv');
 const shopifyFile = new File(['SKU,Location,On hand (current)\nSYNTHETIC-SKU,Ottawa,2\n'], 'shopify.csv');
+const mappingId = '04f0ad48-503a-4ac1-b89c-8bcf42dbd38d';
+const mapping = {...mappingRequest, id: mappingId, isVerified: false,
+    createdAt: '2026-12-01T01:02:03.123456Z', updatedAt: '2026-12-01T01:02:03.123456Z'};
 const publicClients = [
     {name: 'apiGet', path: '/synthetic', invoke: () => apiGet('/synthetic')},
-    {name: 'history', path: '/api/reconciliation/history', invoke: () => getReconciliationHistory()},
-    {name: 'mapping list', path: '/api/sku-mappings', invoke: () => getSkuMappings()},
-    {name: 'mapping detail', path: '/api/sku-mappings/synthetic%2Fid', invoke: () => getSkuMapping('synthetic/id')},
-    {name: 'mapping creation', path: '/api/sku-mappings', method: 'POST', invoke: () => createSkuMapping(mappingRequest)},
-    {name: 'mapping verification', path: '/api/sku-mappings/synthetic%2Fid/verify', method: 'PATCH', invoke: () => verifySkuMapping('synthetic/id')},
-    {name: 'reconciliation', path: '/api/reconciliation?detailed=true', method: 'POST', invoke: () => runReconciliation(lightspeedFile, shopifyFile)},
+    {name: 'history', path: '/api/reconciliation/history', invoke: () => getReconciliationHistory(requestJson)},
+    {name: 'mapping list', path: '/api/sku-mappings', invoke: () => getSkuMappings(requestJson)},
+    {name: 'mapping detail', path: '/api/sku-mappings/' + mappingId, invoke: () => getSkuMapping(requestJson, mappingId)},
+    {name: 'mapping creation', path: '/api/sku-mappings', method: 'POST', invoke: () => createSkuMapping(requestJson, mappingRequest)},
+    {name: 'mapping verification', path: '/api/sku-mappings/' + mappingId + '/verify', method: 'PATCH', invoke: () => verifySkuMapping(requestJson, mappingId)},
+    {name: 'reconciliation', path: '/api/reconciliation?detailed=true', method: 'POST', invoke: () => runReconciliation(requestJson, lightspeedFile, shopifyFile)},
 ];
 
 for (const client of publicClients) {
     test(`${client.name} preserves its request contract and response`, async () => {
-        const result = {id: 'synthetic', quantity: 0, approved: null};
+        const result = client.name === 'mapping list' ? [mapping] :
+            client.name === 'mapping verification' ? {...mapping, isVerified: true} :
+            client.name.startsWith('mapping ') ? mapping : {id: 'synthetic', quantity: 0, approved: null};
         let calls = 0;
         globalThis.fetch = async (path, options) => {
             calls++;
@@ -293,15 +299,15 @@ for (const client of publicClients) {
 
 test('migrated reconciliation and mapping clients retain supported validation and conflict messages', async () => {
     respond(400, JSON.stringify({error: "Invalid quantity 'abc' for SKU 'SYNTHETIC-SKU' at CSV row 2."}));
-    await expect(runReconciliation(lightspeedFile, shopifyFile)).rejects.toMatchObject({
+    await expect(runReconciliation(requestJson, lightspeedFile, shopifyFile)).rejects.toMatchObject({
         status: 400, message: 'Invalid quantity for SKU at CSV row 2. Enter a whole number within the supported range.',
     });
     respond(409, JSON.stringify({error: 'This Lightspeed part number is already mapped.'}));
-    await expect(createSkuMapping(mappingRequest)).rejects.toMatchObject({
+    await expect(createSkuMapping(requestJson, mappingRequest)).rejects.toMatchObject({
         status: 409, message: 'This Lightspeed part number is already mapped.',
     });
     respond(404, JSON.stringify({error: 'SKU mapping not found.'}));
-    await expect(verifySkuMapping('synthetic')).rejects.toMatchObject({status: 404, message: 'SKU mapping not found.'});
+    await expect(verifySkuMapping(requestJson, 'synthetic')).rejects.toMatchObject({status: 404, message: 'SKU mapping not found.'});
 });
 
 for (const phase of ['before fetch', 'during fetch', 'during body reading'] as const) {
@@ -323,7 +329,7 @@ for (const phase of ['before fetch', 'during fetch', 'during body reading'] as c
             };
             return response;
         };
-        await expect(runReconciliation(lightspeedFile, shopifyFile, controller.signal))
+        await expect(runReconciliation(requestJson, lightspeedFile, shopifyFile, controller.signal))
             .rejects.toMatchObject({name: 'AbortError'});
         expect(calls).toBe(phase === 'before fetch' ? 0 : 1);
     });
@@ -341,4 +347,94 @@ test('recognizes the safe backend option alias message', async () => {
     const message = 'Shopify CSV contains conflicting option column aliases. Keep only one header for each field.';
     respond(400, JSON.stringify({error: message}));
     expect((await failure(400, 'http')).message).toBe(message);
+});
+
+test('create refuses an acknowledgement missing the verification flag', async () => {
+    respond(201, JSON.stringify({...mapping, isVerified: undefined}));
+    await expect(createSkuMapping(requestJson, mappingRequest)).rejects.toMatchObject({kind: 'invalid-response'});
+});
+
+test('a truthy numeric ID cannot acknowledge a create', async () => {
+    respond(201, JSON.stringify({...mapping, id: 1}));
+    await expect(createSkuMapping(requestJson, mappingRequest)).rejects.toMatchObject({kind: 'invalid-response'});
+});
+
+test('verification requires the requested row identity and true state', async () => {
+    respond(200, JSON.stringify({...mapping, isVerified: true, id: '15390f8c-32b3-4645-868a-6b2973533543'}));
+    await expect(verifySkuMapping(requestJson, mappingId)).rejects.toMatchObject({kind: 'invalid-response'});
+});
+
+test('mapping list rejects a matching row beside a malformed row', async () => {
+    respond(200, JSON.stringify([mapping, {...mapping, id: true}]));
+    await expect(getSkuMappings(requestJson)).rejects.toMatchObject({kind: 'invalid-response'});
+});
+
+test('creation and reads enforce their own success status', async () => {
+    respond(200, JSON.stringify(mapping));
+    await expect(createSkuMapping(requestJson, mappingRequest)).rejects.toMatchObject({kind: 'invalid-response'});
+    respond(201, JSON.stringify(mapping));
+    await expect(getSkuMapping(requestJson, mappingId)).rejects.toMatchObject({kind: 'invalid-response'});
+});
+
+const referenceId = '0123456789abcdef0123456789abcdef';
+for (const [name, status, code, header, operation, accepted] of [
+    ['duplicate', 409, 'mapping_conflict', referenceId, 'create', true],
+    ['unrelated write', 409, 'mapping_conflict', referenceId, 'verify', false],
+    ['missing row', 404, 'mapping_not_found', referenceId, 'verify', true],
+    ['wrong operation', 404, 'mapping_not_found', referenceId, 'create', false],
+    ['missing header', 409, 'mapping_conflict', '', 'create', false],
+    ['contradictory reference', 409, 'mapping_conflict', '1'.repeat(32), 'create', false],
+    ['legacy status', 409, undefined, referenceId, 'create', false],
+    ['generic rejection', 400, 'request_invalid', referenceId, 'create', false],
+    ['required', 400, 'mapping_identifiers_required', referenceId, 'create', true],
+    ['too long', 400, 'mapping_identifier_too_long', referenceId, 'create', true],
+] as const) {
+    test('write evidence: '+name, async () => {
+        globalThis.fetch = async () => Response.json({error: 'synthetic', code, correlationId: referenceId},
+            {status, headers: header ? {'X-Correlation-ID':header} : {}});
+        const error = await requestJson('/api/sku-mappings').catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(ApiError);
+        expect(rejectedWrite(error, operation)).toBe(accepted);
+    });
+}
+
+test('mapping responses reject invalid contract fields and inconsistent verification', async () => {
+    for (const patch of [
+        {id: ''}, {id: 'bad'}, {id:'00000000-0000-0000-0000-000000000000'}, {isVerified: 1},
+        {lightspeedPartNumber: ' '}, {shopifySku: 45}, {shopifySku: 'a'.repeat(256)}, {updatedAt: null},
+        {createdAt:'2026-02-30T11:11:11Z'}, {createdAt:''},
+    ]) {
+        respond(200, JSON.stringify([{...mapping, ...patch}]));
+        await expect(getSkuMappings(requestJson)).rejects.toMatchObject({kind:'invalid-response'});
+    }
+    for (const rows of [mapping, null, [mapping,mapping], [mapping,{...mapping,shopifySku:'unrelated'}]]) {
+        respond(200, JSON.stringify(rows));
+        await expect(getSkuMappings(requestJson)).rejects.toMatchObject({kind:'invalid-response'});
+    }
+    respond(201, JSON.stringify({...mapping, isVerified:true}));
+    await expect(createSkuMapping(requestJson,mappingRequest)).rejects.toMatchObject({kind:'invalid-response'});
+    respond(201, JSON.stringify({...mapping, shopifySku:'other'}));
+    await expect(createSkuMapping(requestJson,mappingRequest)).rejects.toMatchObject({kind:'invalid-response'});
+    respond(200, JSON.stringify(mapping));
+    await expect(verifySkuMapping(requestJson,mappingId)).rejects.toMatchObject({kind:'invalid-response'});
+    respond(200, JSON.stringify({...mapping,isVerified:true}), 'text/html');
+    await expect(verifySkuMapping(requestJson,mappingId)).rejects.toMatchObject({kind:'invalid-response'});
+});
+
+test('one source may display a reference but cannot prove a mapping rejection', async () => {
+    respond(409, JSON.stringify({error:'synthetic',code:'mapping_conflict',correlationId:referenceId}));
+    const error = await createSkuMapping(requestJson, mappingRequest).catch((e:unknown) => e);
+    expect(error).toMatchObject({status:409,code:'mapping_conflict',correlationId:referenceId});
+    expect(rejectedWrite(error,'create')).toBe(false);
+});
+
+test('unusual caller ids remain URL encoded even when the server declines the request', async () => {
+    const seen: string[] = [];
+    globalThis.fetch = async url => {
+        seen.push(String(url));
+        return Response.json({error:'synthetic'}, {status:404});
+    };
+    await expect(getSkuMapping(requestJson,'synthetic/id')).rejects.toMatchObject({status:404});
+    await expect(verifySkuMapping(requestJson,'synthetic/id')).rejects.toMatchObject({status:404});
+    expect(seen).toEqual(['/api/sku-mappings/synthetic%2Fid','/api/sku-mappings/synthetic%2Fid/verify']);
 });

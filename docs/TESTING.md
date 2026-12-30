@@ -2,13 +2,40 @@
 
 The first Playwright test uploads two synthetic inventory files through the React reconciliation page. It checks a current Shopify quantity of `2`, a calculated supplier quantity of `7`, and a backend-approved quantity of `7`. The browser talks to the real API and PostgreSQL. Inventory approval assertions use real API responses. The reliability tests separately inject controlled HTTP and network failures at the local browser boundary.
 
-The v0.3.0 release baseline recorded 24 Chromium browser tests. The current suite has 32 browser acceptance tests and 252 client-level tests executed by Playwright. The eight added browser tests cover frontend API failure and recovery, including dashboard history. The History route remains a placeholder. CI wiring is described below and in the [roadmap](ROADMAP.md).
+The v0.3.0 release recorded 24 Chromium tests. Eight later cases cover API recovery, including history on the
+dashboard. The History route remains a placeholder. The [roadmap](ROADMAP.md) records the earlier CI runs.
 
+## Frontend authentication integration
+
+The original local 4D.2 run passed 631 cases. The R1 rerun passed 309 backend tests, 280 client tests,
+five HTTPS smoke checks and 79 Chromium browser cases. The 673 total includes 23 new client cases and
+19 new browser cases. Focused runs overlap these totals.
+The strict cleanup gate failed on a stopped test container present before the run. The runner removed its own containers.
+
+Run the [full checks](#v040-checkpoint-4c4-authenticated-regression) below from the repository root.
+For a focused run, append `auth-client.spec.ts auth-state.spec.ts result-state.spec.ts` to the client command.
+The client suite runs without a server. The smoke and browser commands each start their own HTTPS environment.
+
+4D.2 adds sign-in and recovery, keyboard and layout checks, uncertain mapping outcomes and passive verification
+for approved and diagnostic downloads. The runner uses synthetic inventory. The design test uses a simulated
+account for screenshots in the local runner's disposable folder. It never photographs the real login request.
+The runner deletes that folder on exit. Use a disposable browser profile for manual review.
+
+To check the workflow, open a protected link, sign in, reconcile a synthetic pair and navigate away and back.
+Both files should still be available. Each download should read session status without changing the idle deadline.
+Sign out and use Back. The earlier results should be gone. For lost write acknowledgements, refresh SKU Mappings
+and confirm the affected row before reconciling again. An ambiguous response clears the prior files. A single
+fresh, valid list must contain every unresolved pair. Verification also requires the same ID and a verified flag.
+A missing row can still appear if the original request commits later. Repeated misses cannot unlock exports.
+The API supplies no write receipt to distinguish a delayed commit from a failed write. This guard lives in the
+current workspace. It cannot coordinate other tabs or outlive the workspace.
+
+Chromium coverage includes focus, cooldown handling, keyboard disclosure, reduced motion and local font fallback.
+Manual assistive technology, browser zoom and password manager checks still need separate review.
 
 ## v0.4.0 Checkpoint 4D.1 frontend authentication foundation
 
-The new auth client and controller run in memory. The React provider is ready for application integration in
-4D.2. The existing browser inventory fixtures still sign in and supply CSRF headers through the test harness.
+4D.1 introduced the in-memory transport and controller. Its original tests exercised them outside the application shell.
 
 Run the focused tests with the pinned Node version from the repository root:
 
@@ -24,9 +51,7 @@ token acquisition, cancellation, generation changes, and uncertain login and log
 The initial 4D.1 run passed 218 client tests (168 existing and 50 new), 309 backend tests, 32 inventory browser
 tests, and five trusted HTTPS/authentication tests. The backend and frontend builds, runtime verification,
 both EF model checks, lint, and E2E TypeScript also passed. All 564 tests passed without skips. Use the
-full regression commands below to repeat these checks. The browser suites still exercise the existing
-application shell. Real UI authentication, expiry scheduling, and cross-tab coordination require later
-checkpoints.
+full regression commands below to repeat these checks. That run preceded React integration.
 
 ### 4D.1 independent review corrections
 
@@ -82,12 +107,13 @@ continues to use the disposable database.
 
 The browser runner seeds one synthetic account in the verified test database per run. Each test signs in to
 its own fresh Chromium profile and logs out before closing it. API setup shares the browser cookie jar.
-The harness adds a CSRF header to same-origin API writes and preserves request bodies, multipart boundaries, and
-explicitly supplied headers. Negative tests can opt out of sign-in or header injection. These fixtures use finite
+React supplies the CSRF header for browser writes. Only explicit fixture API requests use a setup token.
+Authentication UI cases start with a fresh profile and exercise the real form or controlled failures.
+These fixtures use finite
 100-attempt budgets because a suite shares a loopback peer. A separate backend test exercises the production
 defaults of 10 attempts per peer and 60 overall in a one-minute window.
 
-Authenticated browser runs disable traces, screenshots, video, and HTML reports. The reporter prints test
+Authenticated CI runs disable traces, screenshots, video, and HTML reports. The reporter prints test
 names, outcomes, and source locations. Playwright can still write a plain-text failure context during a run,
 so its output directory is temporary and individual test output is discarded. Use the retained metadata
 with the API's status codes and correlation IDs to investigate a failure. CI retains only the reviewed browser result summaries. Browser profiles, certificates, per-run
@@ -96,7 +122,7 @@ Data Protection keys, and the owned PostgreSQL container are removed during tear
 This checkpoint restores the backend and browser regression gates. See the roadmap for recorded local results.
 On Ubuntu 24.04, [the first published 4C.4 run](https://github.com/AtiqueAqtab/DealerSync/actions/runs/48931658572)
 passed all five HTTPS and authentication smoke tests. It stopped after one backend startup test failed, before
-the frontend client and inventory browser steps. React authentication and CSRF integration are 4D work.
+the frontend client and inventory browser steps. See the 4D.2 section for the current browser behavior.
 Final Milestone 4 security validation follows in 4E.
 
 The invalid session policy tests launch the real API entry point in a temporary directory. Each case checks

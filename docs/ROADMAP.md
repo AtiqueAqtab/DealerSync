@@ -377,9 +377,12 @@ macOS ARM64 passed 309 backend and 32 inventory browser tests on fresh repeat ru
 and five HTTPS/authentication smoke tests. See the
 [authenticated regression checks](TESTING.md#v040-checkpoint-4c4-authenticated-regression).
 4D.1 adds the frontend authentication transport and state controller, including session response validation,
-in-memory antiforgery tokens, and serialized login and logout in one controller. The provider is detached
-from the application shell pending review. The login UI, protected routes, and business request integration
-follow in 4D.2. Session timers and cross-tab coordination follow in 4D.3. Integrated security validation is 4E.
+in-memory antiforgery tokens, and serialized login and logout in one controller.
+4D.2 connects the provider to sign-in, recovery, sign-out
+and protected routes. Business requests now use the controller. Both CSV actions require a passive session check.
+An uncertain mapping write clears approvals until a fresh mapping list confirms the change and staff reconcile again.
+The local implementation awaits independent review. See [browser coverage](TESTING.md#frontend-authentication-integration).
+Session timers and cross-tab coordination follow in 4D.3. Integrated security validation is 4E.
 
 See [architecture](ARCHITECTURE_v0.4.0.md#identity-sessions-and-csrf) and
 [4B.1 migration verification](TESTING.md#v040-milestone-4-checkpoint-4b1). The application still runs as an

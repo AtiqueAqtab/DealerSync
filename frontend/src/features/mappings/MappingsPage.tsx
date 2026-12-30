@@ -1,3 +1,6 @@
+import {useAuth} from "../../hooks/useAuth";
+import {usePageActive} from "../../hooks/usePageActive";
+import {matchesChange, rejectedWrite} from "../reconciliation/resultState";
 import ApiErrorNotice from "../../components/ApiErrorNotice";
 import {getApiErrorDisplay, type ApiErrorDisplay} from "../../api/client";
 import {useMemo, useRef, useState} from "react";
@@ -7,7 +10,7 @@ import {Link2, RefreshCw, Search} from "lucide-react";
 import {useSkuMappings} from "../../hooks/useSkuMappings";
 
 import CreateMappingForm from "./CreateMappingForm";
-import {verifySkuMapping} from "../../api/skuMappings";
+import {getSkuMappings, verifySkuMapping} from "../../api/skuMappings";
 import {useReconciliation} from "../../hooks/useReconciliation";
 import type {SkuMapping} from "../../types/skuMapping";
 
@@ -19,7 +22,6 @@ export default function MappingsPage() {
         loading,
         error,
         refreshMappings,
-        updateMapping,
     } = useSkuMappings();
 
     const [search, setSearch] = useState("");
@@ -28,41 +30,62 @@ export default function MappingsPage() {
     const verificationInProgress = useRef(false);
     const [verificationError, setVerificationError] = useState<string | ApiErrorDisplay | null>(null);
     const [verificationSuccess, setVerificationSuccess] = useState<string | null>(null);
-    const {setResult} = useReconciliation();
+    const {workspace, pending, uncertain} = useReconciliation();
+    const {request, state, isAuthenticatedGeneration} = useAuth();
+    const active = usePageActive();
 
-    const handleCreated = async () => {
-        setResult(null);
-        await refreshMappings();
+    const confirmAwayFromMappings = async () => {
+        if (!workspace.hasMappingPage() && isAuthenticatedGeneration(state.generation)) {
+            // Keep the post-create read for the upload race. A later route mount owns its own read.
+            const revision = workspace.read().revision;
+            try {
+                const rows = await getSkuMappings(request);
+                if (isAuthenticatedGeneration(state.generation) && !workspace.hasMappingPage()) {
+                    workspace.observeMappings(rows, revision);
+                }
+            } catch {
+                // A failed follow-up read cannot change a settled write or release a restriction.
+            }
+        }
     };
 
     const handleVerify = async (mapping: SkuMapping) => {
-        if (mapping.isVerified || verificationInProgress.current || loading) return;
+        if (!active() || mapping.isVerified || verificationInProgress.current || loading) return;
 
+        const settle = workspace.beginChange(mapping);
+        if (!settle) return;
         verificationInProgress.current = true;
         setVerifyingId(mapping.id);
         setVerificationError(null);
         setVerificationSuccess(null);
 
         try {
-            const updated = await verifySkuMapping(mapping.id);
-            if (updated.id !== mapping.id || !updated.isVerified) {
+            const updated = await verifySkuMapping(request, mapping.id);
+            if (!isAuthenticatedGeneration(state.generation)) return;
+            if (!matchesChange(mapping, updated)) {
+                settle("uncertain");
+                if (!active()) return;
                 setVerificationError("Verification was not confirmed. Refresh the mappings and try again.");
                 return;
             }
-            updateMapping(updated);
-            // A mapping change makes the previous reconciliation results stale.
-            setResult(null);
+            settle("confirmed");
+            if (!active()) return;
             setVerificationSuccess(
                 `Verified ${updated.lightspeedPartNumber} for ${updated.shopifySku}. Run reconciliation again to use this mapping.`
             );
         } catch (err) {
+            if (!isAuthenticatedGeneration(state.generation)) return;
+            settle(rejectedWrite(err, "verify") ? "rejected" : "uncertain");
+            if (!active()) return;
             if (err instanceof Error && err.name === "AbortError") return;
             setVerificationError(
                 getApiErrorDisplay(err, "Unable to verify SKU mapping. Refresh and try again.")
             );
         } finally {
-            verificationInProgress.current = false;
-            setVerifyingId(null);
+            if (active()) {
+                verificationInProgress.current = false;
+                setVerifyingId(null);
+            }
         }
     };
 
@@ -124,7 +147,7 @@ export default function MappingsPage() {
             {verificationError && (
                 <ApiErrorNotice error={verificationError}/>
             )}
-            {verificationSuccess && (
+            {verificationSuccess && !loading && (
                 <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
                     {verificationSuccess}
                 </p>
@@ -153,7 +176,9 @@ export default function MappingsPage() {
             </section>
 
             {/* Create Mapping */}
-            <CreateMappingForm onCreated={handleCreated}/>
+            {uncertain && <p role="status">A mapping change could not be confirmed. Refresh to check the
+                affected mapping before running reconciliation again.</p>}
+            <CreateMappingForm confirmAwayFromMappings={confirmAwayFromMappings}/>
 
             {/* Search and filtering */}
             <section className="space-y-4">
@@ -290,7 +315,7 @@ export default function MappingsPage() {
                                                 <button
                                                     type="button"
                                                     onClick={() => void handleVerify(mapping)}
-                                                    disabled={verifyingId !== null || loading}
+                                                    disabled={verifyingId !== null || loading || pending}
                                                     aria-label={`Verify mapping from ${mapping.lightspeedPartNumber} to ${mapping.shopifySku}`}
                                                     aria-busy={verifyingId === mapping.id}
                                                     className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50"

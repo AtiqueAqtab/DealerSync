@@ -19,6 +19,8 @@ export default function AuthProvider({children}: {children: ReactNode}) {
             login: controller.login,
             logout: controller.logout,
             continueSession: controller.continueSession,
+            isAuthenticatedGeneration: controller.isAuthenticatedGeneration,
+            verifyForDownload: controller.verifyForDownload,
             request: controller.request,
         }}>
             {children}

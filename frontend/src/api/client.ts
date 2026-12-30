@@ -4,6 +4,7 @@ export class ApiError extends Error {
     readonly status: number;
     readonly kind: ApiErrorKind;
     readonly code?: string;
+    readonly correlatedEnvelope: boolean;
     readonly correlationId?: string;
     readonly retryAfterSeconds?: number;
 
@@ -11,11 +12,12 @@ export class ApiError extends Error {
         status: number,
         message: string,
         kind: ApiErrorKind = status === 0 ? "network" : "http",
-        metadata: {code?: unknown; correlationId?: unknown; retryAfter?: unknown} = {},
+        metadata: {code?: unknown; correlationId?: unknown; retryAfter?: unknown; correlatedEnvelope?: boolean} = {},
     ) {
         super(message);
 
         this.name = "ApiError";
+        this.correlatedEnvelope = metadata.correlatedEnvelope === true;
         this.status = status;
         this.kind = kind;
         this.code = kind === "http" && supportedCode(status, metadata.code) ? metadata.code : undefined;
@@ -211,8 +213,12 @@ async function requestResponse(path: string, options: RequestInit): Promise<Resp
             } else message = supportedMessage(response.status, body) ?? message;
         }
         signal?.throwIfAborted();
+        const reference = correlationId(response, body);
+        // A display reference can be single-source. Write decisions need both sources.
+        const correlatedEnvelope = !!code && !!reference && envelope(body) && !!body.error.trim() &&
+            body.correlationId === reference && response.headers.get("X-Correlation-ID") === reference;
         throw new ApiError(response.status, message, "http", {
-            code, correlationId: correlationId(response, body), retryAfter: response.headers.get("Retry-After"),
+            code, correlationId: reference, correlatedEnvelope, retryAfter: response.headers.get("Retry-After"),
         });
     }
 
@@ -225,13 +231,13 @@ function invalidResponse(response: Response): ApiError {
 }
 
 export async function requestJson<T>(
-    path: string, options: RequestInit = {}, decode?: (body: unknown) => T,
+    path: string, options: RequestInit = {}, decode?: (body: unknown) => T, expectedStatus = 200,
 ): Promise<T> {
     const response = await requestResponse(path, options);
     const {signal} = options;
     signal?.throwIfAborted();
     try {
-        if (decode && (response.status !== 200 ||
+        if (decode && (response.status !== expectedStatus ||
             !/^application\/(?:[\w.-]+\+)?json(?:\s*;|$)/i.test(response.headers.get("Content-Type") ?? ""))) {
             throw invalidResponse(response);
         }

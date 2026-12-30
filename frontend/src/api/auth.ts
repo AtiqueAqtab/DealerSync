@@ -193,7 +193,9 @@ export class AuthTransport {
         });
     }
 
-    async request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    async request<T>(
+        path: string, options: RequestInit = {}, decode?: (body: unknown) => T, expectedStatus = 200,
+    ): Promise<T> {
         const destination = this.apiPath(path);
         const pathname = new URL(destination, this.origin).pathname;
         if (/^\/api\/auth(?:\/|$)/i.test(decodeURIComponent(pathname))) {
@@ -209,7 +211,7 @@ export class AuthTransport {
         }
         signal.throwIfAborted();
         try {
-            const result = await requestJson<T>(destination, this.options({...options, headers, signal}));
+            const result = await requestJson<T>(destination, this.options({...options, headers, signal}), decode, expectedStatus);
             signal.throwIfAborted();
             return result;
         } catch (error) {

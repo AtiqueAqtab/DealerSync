@@ -7,6 +7,8 @@ export interface AuthContextValue {
     login: AuthController["login"];
     logout: AuthController["logout"];
     continueSession: AuthController["continueSession"];
+    isAuthenticatedGeneration: AuthController["isAuthenticatedGeneration"];
+    verifyForDownload: AuthController["verifyForDownload"];
     request: AuthController["request"];
 }
 

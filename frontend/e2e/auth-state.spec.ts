@@ -615,3 +615,41 @@ test('CSRF login recovery can explicitly continue a verified account without sen
     expect(auth.getSnapshot().kind).toBe('authenticated');
     expect([reads, writes, tokens]).toEqual([3, 1, 2]);
 });
+
+test('CSV checks join a passive read and require a live positive answer', async () => {
+    const held = deferred<Response>();
+    let reads = 0;
+    globalThis.fetch = async url => String(url).endsWith('/session')
+        ? (++reads === 1 ? json(session) : held.promise) : token();
+    const auth = create();
+    await auth.start();
+    const {generation} = auth.getSnapshot();
+    const checks = [auth.verifyForDownload(generation), auth.verifyForDownload(generation)];
+    held.resolve(json({...session, idleExpiresAt: session.absoluteExpiresAt}));
+    expect(await Promise.all(checks)).toEqual([true, true]);
+    expect(reads).toBe(2);
+    expect(auth.isAuthenticatedGeneration(generation)).toBe(true);
+    auth.stop();
+    expect(await auth.verifyForDownload(generation)).toBe(false);
+});
+
+test('an obsolete positive CSV response cannot pass after logout starts', async () => {
+    const held = deferred<Response>();
+    const started = deferred<void>();
+    let reads = 0;
+    globalThis.fetch = async url => {
+        if (!String(url).endsWith('/session')) return token();
+        if (++reads !== 2) return reads === 1 ? json(session) : anonymous();
+        started.resolve();
+        return held.promise;
+    };
+    const auth = create();
+    await auth.start();
+    const pending = auth.verifyForDownload(auth.getSnapshot().generation);
+    await started.promise;
+    await auth.logout();
+    held.resolve(json(session));
+    expect(await pending).toBe(false);
+    expect(auth.getSnapshot().kind).toBe('anonymous');
+    auth.stop();
+});

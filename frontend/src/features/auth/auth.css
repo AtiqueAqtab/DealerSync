@@ -1,0 +1,87 @@
+@font-face {
+    font-family: "Bricolage Grotesque";
+    src: url("../../assets/fonts/bricolage-grotesque.woff2") format("woff2");
+    font-weight: 600 700;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Instrument Sans";
+    src: url("../../assets/fonts/instrument-sans.woff2") format("woff2");
+    font-weight: 400 600;
+    font-display: swap;
+}
+.ds-auth {
+    --bg:#E9EEF0; --surface:white; --ink:#0F1E26; --muted:#4C616C;
+    --rule:#D5DEE2; --line:#6F8794; --accent:#0B6A78; --on:#fff;
+    --error:#B83227; --warn:#8F5400; --art:#0A3A44;
+    --display:"Bricolage Grotesque",system-ui,sans-serif;
+    font: 400 15px/1.45 "Instrument Sans",system-ui,sans-serif;
+    color:var(--ink);
+    overflow-wrap:anywhere;
+    transition: background-color 340ms, color 340ms;
+}
+.dark .ds-auth {
+    --bg:#0A1418; --surface:#111D22; --ink:#E6EFF2; --muted:#93A9B2;
+    --rule:#233840; --line:#5E7883; --accent:#3CC0CF; --on:#06161A;
+    --error:#FF8A7D; --warn:#E9B955; --art:#0C2A31;
+}
+.ds-frame {display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); min-height:100dvh; background:var(--bg)}
+.ds-main {padding:32px clamp(24px,4vw,72px); min-width:0}
+.ds-brand {display:flex; align-items:center; gap:10px; font:700 19px var(--display); letter-spacing:-.02em}
+.ds-brand svg {color:var(--accent)}
+.ds-brand button {margin-left:auto; display:grid; place-items:center; width:44px; height:44px; border-radius:8px}
+.ds-panel {max-width:400px; margin:auto; padding-top:clamp(40px,13vh,112px); animation:ds-enter 240ms both}
+.ds-auth h1 {font:600 clamp(30px,3.2vw,40px)/1.06 var(--display); letter-spacing:-.03em; margin-bottom:10px}
+.ds-auth p {color:var(--muted); margin:8px 0}
+.ds-auth label {display:block; margin:20px 0 6px; font-size:14px; font-weight:600}
+.ds-auth input {background:var(--surface); border:1px solid var(--line); width:100%; height:46px; border-radius:8px; padding:0 12px}
+.ds-auth input[aria-invalid=true] {border-color:var(--error)}
+.ds-auth button {cursor:pointer; transition:transform 140ms,background-color 240ms}
+.ds-auth :is(button,input):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.ds-auth input:focus {box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.ds-auth button:active {transform:scale(.98)}
+.auth-password {position:relative}
+.auth-password input {padding-right:52px}
+.auth-password button {position:absolute; right:1px; top:1px; width:44px; height:44px; display:grid; place-items:center; color:var(--muted)}
+.auth-action {display:flex; align-items:center; justify-content:center; gap:10px; padding:10px; background:var(--accent); color:var(--on); font-weight:600; width:100%; min-height:46px; border-radius:8px; margin:20px 0 8px}
+.auth-action.secondary {background:var(--surface); color:var(--ink); border:1px solid var(--line); margin-top:10px}
+.auth-action:hover {filter:brightness(1.08)}
+.auth-action[aria-disabled=true] {cursor:wait; filter:saturate(.48)}
+.auth-notice {padding:14px; border-inline-start:3px solid var(--error); background:var(--surface); border-radius:8px; margin:20px 0; animation:ds-enter 240ms both}
+.auth-notice [role=alert] {color:var(--error)}
+.auth-notice input {font:12px monospace}
+.ds-check {animation:ds-enter 240ms 150ms both}
+.ds-progress {height:3px; background:var(--rule); overflow:hidden; margin-top:28px}
+.ds-progress:before {content:""; display:block; width:35%; height:100%; background:var(--accent);animation:ds-bar 1.4s infinite alternate}
+.ds-art {background:var(--art); color:#59D4D8; display:flex; flex-direction:column; justify-content:space-between; padding:12vh 0 9vh}
+.ds-art svg {margin:auto 0; width:100%; font:13px "Instrument Sans",system-ui}
+.ds-art text {fill:#cef0ed; transform:translateX(20px)}
+.ds-art text:last-child {transform:translateX(-20px)}
+.ds-art path {stroke:currentColor; stroke-width:1.4; stroke-dasharray:800; animation:ds-draw 500ms 120ms both}
+.ds-art path:first-child {animation-delay:0ms}
+.ds-art p {font:600 34px/1.1 var(--display); max-width:11em; margin:4vw; color:#ecffff}
+.ds-account {position:relative; margin-left:12px; min-width:0}
+.ds-account>button {display:flex; align-items:center; gap:8px; min-height:40px; padding:4px 10px; background:var(--surface); border:1px solid var(--rule);border-radius:9px}
+.ds-account>button bdi {max-width:14ch; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.ds-avatar {background:var(--accent);color:var(--on);border-radius:50%;display:grid;place-items:center;width:30px;height:30px;text-transform:uppercase}
+.ds-account>button[aria-expanded=true] svg {transform:rotate(180deg)}
+.ds-account>div {position:absolute; right:0; top:calc(100% + 8px); width:min(310px,92vw); padding:20px; z-index:45; background:var(--surface); border:1px solid var(--rule); border-radius:12px;box-shadow:0 12px 34px #00141826;transform-origin:top right;animation:ds-enter 240ms both;max-height:calc(100dvh - 80px); overflow:auto}
+.ds-account strong {display:block;font:600 20px var(--display)}
+.ds-account p,.ds-account span {font-size:13px}
+@keyframes ds-enter {from {opacity:0; transform:translateY(6px)}}
+@keyframes ds-draw {from {stroke-dashoffset:800}}
+@keyframes ds-bar {from {transform:translateX(0)} to {transform:translateX(185%)}}
+@media(max-width:900px) {
+    .ds-frame {grid-template-columns:minmax(0,1fr)}
+    .ds-art {display:none}
+}
+@media(max-width:560px) {
+    .ds-main {padding:16px}
+    .ds-auth input {font-size:16px}
+    .ds-account>button :is(bdi,svg) {display:none}
+    .ds-account>button {padding:4px}
+    .ds-account>div {position:fixed; top:72px; inset-inline:8px; width:auto}
+}
+@media(prefers-reduced-motion:reduce) {
+    .ds-auth,.ds-auth *,.ds-auth *::before {animation:none!important;transition:none!important}
+}

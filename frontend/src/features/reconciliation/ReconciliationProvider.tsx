@@ -1,36 +1,17 @@
-import {useCallback, useRef, useState} from "react";
+import {useState, useSyncExternalStore, type ReactNode} from "react";
+import {ReconciliationContext} from "./ReconciliationContext";
+import {createWorkspace} from "./resultState";
 
-import {
-    ReconciliationContext,
-} from "./ReconciliationContext";
-
-import type {
-    ReactNode,
-} from "react";
-
-import type {
-    ReconciliationDetailedResponse,
-} from "../../types/reconciliation";
-
-interface ReconciliationProviderProps {
-    children: ReactNode;
-}
-
-export default function ReconciliationProvider({
-                                                   children,
-                                               }: ReconciliationProviderProps) {
-    const [result, storeResult] =
-        useState<ReconciliationDetailedResponse | null>(null);
-    const version = useRef(0);
-    const setResult = useCallback((next: ReconciliationDetailedResponse | null) => {
-        // Invalidation must also reject responses from work started before the change.
-        if (next === null) version.current++;
-        storeResult(next);
-    }, []);
-    const getResultVersion = useCallback(() => version.current, []);
+export default function ReconciliationProvider({children}: {children: ReactNode}) {
+    const [workspace] = useState(createWorkspace);
+    const {result, pending, uncertain} = useSyncExternalStore(workspace.subscribe, workspace.read);
 
     return (
-        <ReconciliationContext.Provider value={{result, setResult, getResultVersion}}>
+        <ReconciliationContext.Provider value={{
+            workspace, result, pending, blocked: pending || uncertain, uncertain,
+            setResult: workspace.setResult,
+            getResultVersion: workspace.getResultVersion,
+        }}>
             {children}
         </ReconciliationContext.Provider>
     );

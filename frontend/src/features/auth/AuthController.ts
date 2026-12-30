@@ -4,7 +4,7 @@ import {ApiError, getApiErrorDisplay, type ApiErrorDisplay} from "../../api/clie
 type Recovery = "session" | "login" | "logout";
 export type AuthState =
     | {kind: "checking"; generation: number}
-    | {kind: "anonymous"; generation: number; error?: ApiErrorDisplay; retryAfterSeconds?: number}
+    | {kind: "anonymous"; generation: number; error?: ApiErrorDisplay; loginFailure?: "credentials" | "limited"; retryAfterSeconds?: number}
     | {kind: "signingIn"; generation: number}
     | {kind: "authenticated"; generation: number; session: SessionStatus}
     | {kind: "signingOut"; generation: number}
@@ -23,7 +23,7 @@ export class AuthController {
     private state: AuthState = {kind: "checking", generation: 0};
     private readonly listeners = new Set<() => void>();
     private pending?: Promise<void>;
-    private verification?: Promise<void>;
+    private verification?: Promise<boolean>;
     // Keep the last confirmed comparison target private while a status read is unavailable.
     private expectedSession?: SessionStatus;
     private active = false;
@@ -164,6 +164,8 @@ export class AuthController {
                     error.code === "login_rate_limited" ||
                     (error.kind === "http" && [400, 413, 415].includes(error.status)))) {
                     this.publish({kind: "anonymous", generation, error: safeError(error),
+                        loginFailure: isCode(error, 401, "invalid_credentials") ? "credentials" :
+                            isCode(error, 429, "login_rate_limited") ? "limited" : undefined,
                         retryAfterSeconds: error.retryAfterSeconds});
                     return;
                 }
@@ -211,7 +213,17 @@ export class AuthController {
 
     // A passive read shares work only with other passive reads. Logout takes precedence
     // through begin(), even if the old read ignores cancellation and finishes much later.
-    private verifyProtectedSession(before: Extract<AuthState, {kind: "authenticated"}>): Promise<void> {
+    isAuthenticatedGeneration = (generation: number): boolean =>
+        this.current(generation) && this.state.kind === "authenticated";
+
+    verifyForDownload = async (generation: number): Promise<boolean> => {
+        const before = this.state;
+        if (before.kind !== "authenticated" || !this.isAuthenticatedGeneration(generation)) return false;
+        const matched = await this.verifyProtectedSession(before);
+        return matched && this.isAuthenticatedGeneration(generation);
+    };
+
+    private verifyProtectedSession(before: Extract<AuthState, {kind: "authenticated"}>): Promise<boolean> {
         if (this.verification) return this.verification;
         const pending = this.verifySnapshot(before).finally(() => {
             if (this.verification === pending) this.verification = undefined;
@@ -220,12 +232,12 @@ export class AuthController {
         return pending;
     }
 
-    private async verifySnapshot(before: Extract<AuthState, {kind: "authenticated"}>): Promise<void> {
+    private async verifySnapshot(before: Extract<AuthState, {kind: "authenticated"}>): Promise<boolean> {
         let session: SessionStatus;
         try {
             session = await this.transport.readSession();
         } catch (error) {
-            if (!this.current(before.generation)) return;
+            if (!this.current(before.generation)) return false;
             const generation = this.begin("checking");
             if (isCode(error, 401, "authentication_required")) {
                 this.publish({kind: "anonymous", generation});
@@ -233,23 +245,26 @@ export class AuthController {
                 this.expectedSession = before.session;
                 this.publish({kind: "unavailable", generation, recovery: "session", error: safeError(error)});
             }
-            return;
+            return false;
         }
-        if (!this.current(before.generation)) return;
+        if (!this.current(before.generation)) return false;
         if (!sameSessionSnapshot(before.session, session)) {
             this.requireDecision(this.begin("checking"), session);
-            return;
+            return false;
         }
         this.publish({...before, session});
+        return true;
     }
 
-    request = async <T>(path: string, options: RequestInit = {}): Promise<T> => {
+    request = async <T>(
+        path: string, options: RequestInit = {}, decode?: (body: unknown) => T, expectedStatus = 200,
+    ): Promise<T> => {
         const before = this.state;
         if (!this.active || before.kind !== "authenticated") {
             throw new ApiError(401, "Authentication is required to complete this request.", "http", {code: "authentication_required"});
         }
         try {
-            const result = await this.transport.request<T>(path, options);
+            const result = await this.transport.request<T>(path, options, decode, expectedStatus);
             if (!this.current(before.generation)) throw new DOMException("Authentication changed.", "AbortError");
             return result;
         } catch (error) {

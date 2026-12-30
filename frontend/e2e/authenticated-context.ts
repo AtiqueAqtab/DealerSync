@@ -2,7 +2,7 @@ import type {APIRequestContext, BrowserContext, Route} from '@playwright/test';
 
 const csrfHeader = 'X-CSRF-Token';
 const safeMethods = ['GET', 'HEAD', 'OPTIONS', 'TRACE'];
-const sessions = new WeakMap<BrowserContext, {origin: string; token: string; autoCsrf: boolean}>();
+const sessions = new WeakMap<BrowserContext, {origin: string; token: string}>();
 
 function apiUrl(url: string, origin: string) {
     const destination = new URL(url, origin);
@@ -16,7 +16,7 @@ function csrfHeaders(
     context: BrowserContext, url: URL, method: string, headers: Record<string, string>,
 ) {
     const session = sessions.get(context);
-    if (!session?.autoCsrf || url.origin !== session.origin || !url.pathname.startsWith('/api/') ||
+    if (!session || url.origin !== session.origin || !url.pathname.startsWith('/api/') ||
         safeMethods.includes(method.toUpperCase()) ||
         Object.keys(headers).some(name => name.toLowerCase() === csrfHeader.toLowerCase())) return headers;
     return {...headers, [csrfHeader]: session.token};
@@ -57,7 +57,7 @@ async function antiforgeryToken(context: BrowserContext, origin: string) {
 }
 
 export async function withAuthenticatedSession(
-    context: BrowserContext, origin: string, autoCsrf: boolean, provide: () => Promise<void>,
+    context: BrowserContext, origin: string, provide: () => Promise<void>,
 ) {
     const username = process.env.DEALERSYNC_E2E_USERNAME;
     const password = process.env.DEALERSYNC_E2E_PASSWORD;
@@ -69,7 +69,7 @@ export async function withAuthenticatedSession(
     });
     if (login.status() !== 200) throw new Error(`Test login returned HTTP ${login.status()}.`);
     const token = await antiforgeryToken(context, origin);
-    sessions.set(context, {origin, token, autoCsrf});
+    sessions.set(context, {origin, token});
     let logoutStatus: number;
     try {
         await provide();
@@ -83,26 +83,13 @@ export async function withAuthenticatedSession(
     if (logoutStatus !== 204) throw new Error(`Test logout returned HTTP ${logoutStatus}.`);
 }
 
-async function routeHeaders(route: Route, context: BrowserContext) {
-    const request = route.request();
-    const original = await request.allHeaders();
-    return csrfHeaders(context, new URL(request.url()), request.method(), original);
-}
-
-export async function continueInventoryRoute(route: Route, context: BrowserContext) {
-    const request = route.request();
-    const original = await request.allHeaders();
-    const headers = csrfHeaders(context, new URL(request.url()), request.method(), original);
-    await route.continue(headers === original ? undefined : {headers});
-}
-
 export async function fetchAuthorized(route: Route) {
     const context = route.request().frame().page().context();
     const session = sessions.get(context);
     if (!session) throw new Error('Authenticated route forwarding requires the inventory fixture.');
     apiUrl(route.request().url(), session.origin);
     try {
-        return await route.fetch({headers: await routeHeaders(route, context), maxRedirects: 0});
+        return await route.fetch({maxRedirects: 0});
     } catch {
         throw new Error('The isolated upstream request did not complete.');
     }

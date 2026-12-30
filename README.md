@@ -525,7 +525,7 @@ bash scripts/verify-runtime.sh
 
 The exports apply to the current shell. The verifier reports the versions selected for the API. Both
 `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` must resolve to stable `10.0.16` or later .NET 10
-patches. This baseline applies to development and CI. Authentication and staff access remain pending.
+patches. This baseline applies to development and CI. Staff rollout remains pending.
 
 ### Database configuration and startup
 
@@ -630,7 +630,10 @@ A successful run creates the account and assigns the `Administrator` role. Furth
 database are rejected even if the account is later deleted or disabled. The command exits without serving HTTP
 or applying migrations. See [bootstrap checks and recovery limits](docs/TESTING.md#v040-milestone-4-checkpoint-4b2).
 The v0.4.0 branch requires HTTPS and a valid server-side session for business endpoints. Checkpoint 4C.3
-provides login, session status, and logout through the API. React sign-in and staff rollout remain later work.
+provides login, session status, and logout through the API. Checkpoint 4D.2 connects React to those endpoints.
+Open the trusted HTTPS address and sign in with a provisioned local username. You can return to a bookmarked
+page after sign-in. Open the account control beside the theme switch to check the session deadline or sign out.
+On plain HTTP you will see setup guidance before the app requests a session. Staff rollout still needs review.
 The HTTP instructions above apply to the published v0.3.0 tag.
 
 The Identity migration adds session storage and a nullable account disablement timestamp. Apply it explicitly
@@ -651,7 +654,7 @@ The runner creates its own database, synthetic staff account, and certificate tr
 [authenticated test setup](docs/TESTING.md#v040-checkpoint-4c4-authenticated-regression) for fixture behavior,
 artifact handling, and verification commands.
 
-### Start the frontend and try synthetic inventory
+### Start the v0.3.0 frontend and try synthetic inventory
 
 In a second terminal at the repository root:
 

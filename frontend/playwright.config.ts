@@ -8,7 +8,7 @@ if (!process.env.DEALERSYNC_E2E_RUN_ID || !baseURL ||
     throw new Error('Run npm run test:e2e so the isolated environment is created first.');
 }
 
-const clientSpecs = ['api-client.spec.ts', 'api-metadata.spec.ts', 'auth-client.spec.ts', 'auth-state.spec.ts'];
+const clientSpecs = ['api-client.spec.ts', 'api-metadata.spec.ts', 'auth-client.spec.ts', 'auth-state.spec.ts', 'result-state.spec.ts'];
 const smokeSpecs = ['https-infrastructure.spec.ts', 'authentication-smoke.spec.ts'];
 const smoke = process.env.DEALERSYNC_E2E_HTTPS_SMOKE === '1';
 const temporaryDirectory = process.env.DEALERSYNC_E2E_TEMP;

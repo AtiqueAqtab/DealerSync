@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {expect, test as base} from '@playwright/test';
 import type {Page} from '@playwright/test';
 import type {ReconciliationDetailedResponse} from '../src/types/reconciliation';
-import {continueInventoryRoute, inventoryRequest, withAuthenticatedSession} from './authenticated-context';
+import {inventoryRequest, withAuthenticatedSession} from './authenticated-context';
 import type {InventoryRequest} from './authenticated-context';
 import {withHttpsProfile} from './https-profile';
 import type {SkuMapping} from '../src/types/skuMapping';
@@ -20,15 +20,13 @@ export const test = base.extend<{
     inventoryApi: InventoryRequest;
     networkGuard: void;
     authenticate: boolean;
-    autoCsrf: boolean;
 }>({
     authenticate: [true, {option: true}],
-    autoCsrf: [true, {option: true}],
-    context: async ({baseURL, headless, authenticate, autoCsrf}, provide) => {
+    context: async ({baseURL, headless, authenticate}, provide) => {
         if (!baseURL) throw new Error('The isolated frontend origin is required.');
         await withHttpsProfile({baseURL, headless, serviceWorkers: 'block', acceptDownloads: true}, true,
             context => authenticate
-                ? withAuthenticatedSession(context, baseURL, autoCsrf, () => provide(context))
+                ? withAuthenticatedSession(context, baseURL, () => provide(context))
                 : provide(context));
     },
     inventoryApi: async ({context, baseURL}, provide) => {
@@ -49,7 +47,7 @@ export const test = base.extend<{
         const externalRequests: string[] = [];
         await context.route('**/*', async (route) => {
             const url = new URL(route.request().url());
-            if (url.origin === baseURL) return continueInventoryRoute(route, context);
+            if (url.origin === baseURL) return route.continue();
             externalRequests.push(url.origin);
             return route.abort('blockedbyclient');
         });

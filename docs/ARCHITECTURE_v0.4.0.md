@@ -1,8 +1,9 @@
 # v0.4.0 architecture proposal
 
 Status: Checkpoint 4A approved the local Identity design described below. Checkpoints 4B.1 and 4B.2 add persistence and host-local administrator bootstrap. Checkpoint 4B.3 establishes the .NET runtime baseline.
-Checkpoint 4C.1 adds the HTTPS, cookie authentication, and antiforgery boundary. Staff access still requires
-server-side sessions, sign-in, business authorization, and integrated security validation.
+Checkpoint 4C.1 adds the HTTPS, cookie authentication, and antiforgery boundary. 4C.2 through 4C.4 cover revocable sessions,
+sign-in and backend security tests. The 4D.2 frontend integration awaits review. Staff rollout still needs
+business authorization and integrated security validation.
 See the [nine delivery milestones](ROADMAP.md#v040--reliability-security-and-workflow-improvements) for sequencing.
 
 ## Scope and boundaries
@@ -111,15 +112,33 @@ already sent cannot be recalled. Business export permissions and mapping consist
 Login and logout expire the antiforgery cookie. The client fetches a fresh token after the transition.
 Logout revokes the current session before expiring its cookies. Concurrent requests from one browser may
 receive Set-Cookie responses out of order. Server-side revocation still denies a revoked ticket, but a late
-transition response can replace or delete a newer browser cookie. The 4D client should serialize transitions
-and recheck session status after uncertain failures. An interrupted response can leave a committed session
+transition response can replace or delete a newer browser cookie. The 4D client serializes transitions
+and rechecks session status after uncertain failures. An interrupted response can leave a committed session
 without a usable browser cookie.
 
 Backend integration tests and Chromium acceptance tests sign in through the production endpoints against disposable
 PostgreSQL. Each client or browser context gets a separate revocable session and a fresh antiforgery token after
-login. Browser-only fixture code adds the request header for same-origin API writes until React owns that behavior
-in 4D. Negative tests can omit or replace the header. The authenticated runner keeps secret-bearing diagnostics
+login. The production transport sets the request header on unsafe requests.
+The test fixture sends tokens for its own API setup and teardown. Browser interception preserves the original headers.
+The authenticated runner keeps secret-bearing diagnostics
 out of retained artifacts. See the [test setup and commands](TESTING.md#v040-checkpoint-4c4-authenticated-regression).
+
+### Browser workspace ownership in 4D.2
+
+The HTTPS check runs before the authentication provider mounts. Protected routes mount only after session and
+antiforgery checks succeed. The authentication generation owns the workspace. Sign-out or a new account removes
+that workspace, including cached approvals. Switching routes within the same generation preserves completed work.
+
+A second counter tracks each result replacement or clear. The mapping revision changes at the start and finish
+of each write. This lets a definite rejection preserve an existing result while canceling any pending delivery.
+One workspace can dispatch only one mapping write at a time. If acknowledgement is lost, a later read must find
+the exact mapping (including its verified state for verification) before a fresh run can supply approvals.
+An absent row cannot prove rollback. A write in another tab can still change the server independently.
+
+Both downloads check passive session status without renewing the idle deadline. A matching username and absolute
+expiry preserve the workspace. Neither value uniquely identifies a session. The browser checks ownership, result
+version and mapping revision again immediately before clicking the download link. A server change after that
+check can go undetected. Server-side export issuance and authorization remain separate work.
 
 The 30-minute idle and 12-hour absolute defaults remain in use. The existing 365-day configuration ceiling
 is unchanged pending a policy decision. A 24-hour ceiling would cap misconfiguration at a day while
