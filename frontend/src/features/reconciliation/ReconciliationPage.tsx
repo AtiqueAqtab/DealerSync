@@ -1,21 +1,32 @@
-import {useEffect, useRef, useState} from "react";
+import ApiErrorNotice from "../../components/ApiErrorNotice";
+import {getApiErrorDisplay, type ApiErrorDisplay} from "../../api/client";
+import {useLayoutEffect, useRef, useState} from "react";
 import {useReconciliation} from "../../hooks/useReconciliation";
 import {FileSpreadsheet, Upload} from "lucide-react";
 import {runReconciliation} from "../../api/reconciliation";
 import {Download} from "lucide-react";
-import {createDiagnosticsCsv} from "../../lib/csvExport";
+import {useVerifiedDownload} from "./useVerifiedDownload";
+import {useAuth} from "../../hooks/useAuth";
+import {usePageActive} from "../../hooks/usePageActive";
 import ReconciliationResultsTable from "./ReconciliationResultsTable";
 
 
 export default function ReconciliationPage() {
     const [lightspeedFile, setLightspeedFile] = useState<File | null>(null);
     const [shopifyFile, setShopifyFile] = useState<File | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | ApiErrorDisplay | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    const {result, setResult, getResultVersion} = useReconciliation();
+    const {request: send} = useAuth();
+    const pageActive = usePageActive();
+    const {download, checking, failure} = useVerifiedDownload();
+    const {result, setResult, getResultVersion, workspace, blocked, uncertain} = useReconciliation();
     const request = useRef<AbortController | null>(null);
-    useEffect(() => () => request.current?.abort(), []);
+    useLayoutEffect(() => () => {
+        const owned = request.current;
+        request.current = null;
+        owned?.abort();
+    }, []);
 
     const validateFile = (file: File): boolean => {
         const maxSize = 10 * 1024 * 1024;
@@ -65,7 +76,7 @@ export default function ReconciliationPage() {
     };
 
     const handleReconciliation = async () => {
-        if (!lightspeedFile || !shopifyFile || isSubmitting) {
+        if (!pageActive() || !lightspeedFile || !shopifyFile || request.current || workspace.read().uncertain || isSubmitting) {
             return;
         }
 
@@ -74,63 +85,36 @@ export default function ReconciliationPage() {
         setResult(null);
 
         const version = getResultVersion();
+        const revision = workspace.read().revision;
         const controller = new AbortController();
         request.current = controller;
+        const active = () => request.current === controller && !controller.signal.aborted &&
+            pageActive();
         try {
             const response = await runReconciliation(
+                send,
                 lightspeedFile,
                 shopifyFile,
                 controller.signal,
             );
 
-            if (!controller.signal.aborted) {
-                if (version === getResultVersion()) setResult(response);
+            if (active()) {
+                if (version === getResultVersion() && revision === workspace.read().revision && !workspace.read().pending) setResult(response);
                 else setError("Reconciliation inputs or mappings changed. Run reconciliation again.");
             }
         } catch (err) {
-            if (controller.signal.aborted) return;
+            if (err instanceof Error && err.name === "AbortError") return;
+            if (!active() || version !== getResultVersion() || revision !== workspace.read().revision ||
+                workspace.read().pending) return;
             setError(
-                err instanceof Error
-                    ? err.message
-                    : "An unexpected error occurred."
+                getApiErrorDisplay(err, "Unable to reconcile inventory. Try again.")
             );
         } finally {
-            if (!controller.signal.aborted) setIsSubmitting(false);
-            if (request.current === controller) request.current = null;
+            if (active()) {
+                request.current = null;
+                setIsSubmitting(false);
+            }
         }
-    };
-
-    const handleDownloadDiagnostics = () => {
-        if (!result || isSubmitting) {
-            return;
-        }
-
-        downloadCsv(createDiagnosticsCsv(result.matches), "dealersync_diagnostics.csv");
-    };
-
-    const handleDownloadApproved = () => {
-        if (!result?.approvedInventoryExport.csv || isSubmitting) return;
-        downloadCsv(result.approvedInventoryExport.csv, "dealersync_approved_shopify_inventory.csv");
-    };
-
-    const downloadCsv = (csv: string, filename: string) => {
-
-        // UTF-8 BOM helps spreadsheet applications recognize the encoding.
-        const blob = new Blob(["\uFEFF", csv], {
-            type: "text/csv;charset=utf-8",
-        });
-
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-
-        link.href = url;
-        link.download = filename;
-
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
     return (
@@ -202,7 +186,7 @@ export default function ReconciliationPage() {
                             <input
                                 type="file"
                                 accept=".csv,text/csv"
-                                disabled={isSubmitting}
+                                disabled={blocked || checking || isSubmitting}
                                 className="sr-only"
                                 onChange={(event) => {
                                     handleFileChange(
@@ -217,13 +201,13 @@ export default function ReconciliationPage() {
                 ))}
             </div>
 
+            {blocked && <p role="status">{uncertain
+                ? "A mapping change is uncertain. Refresh SKU Mappings to confirm it, then run reconciliation again."
+                : "Waiting for a mapping change to finish."}</p>}
+            {failure && <ApiErrorNotice error={failure}/>}
+            {checking && <p role="status">Verifying your session before download…</p>}
             {error && (
-                <p
-                    role="alert"
-                    className="text-sm text-red-600 dark:text-red-400"
-                >
-                    {error}
-                </p>
+                <ApiErrorNotice error={error}/>
             )}
 
             <div className="flex justify-end">
@@ -231,7 +215,7 @@ export default function ReconciliationPage() {
                     type="button"
                     onClick={() => void handleReconciliation()}
                     disabled={
-                        !lightspeedFile ||
+                        uncertain || !lightspeedFile ||
                         !shopifyFile ||
                         isSubmitting
                     }
@@ -314,8 +298,8 @@ export default function ReconciliationPage() {
 
                         <button
                             type="button"
-                            onClick={handleDownloadDiagnostics}
-                            disabled={isSubmitting}
+                            onClick={() => void download(false)}
+                            disabled={blocked || checking || isSubmitting}
                             className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                         >
                             <Download size={17}/>
@@ -336,8 +320,8 @@ export default function ReconciliationPage() {
                         {result.approvedInventoryExport.updateCount === 0 && (
                             <p className="text-sm text-slate-500 dark:text-slate-400">No inventory updates were approved.</p>
                         )}
-                        <button type="button" onClick={handleDownloadApproved}
-                            disabled={isSubmitting || !result.approvedInventoryExport.csv}
+                        <button type="button" onClick={() => void download(true)}
+                            disabled={blocked || checking || isSubmitting || !result.approvedInventoryExport.csv}
                             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">
                             <Download size={17}/>
                             Download Approved Shopify CSV

@@ -13,7 +13,7 @@ public class ApprovedShopifyExportApiTests : IClassFixture<DealerSyncApiFactory>
     private readonly HttpClient _client;
     private const string Header = "Handle,Title,Option1 Name,Option1 Value,Option2 Name,Option2 Value,Option3 Name,Option3 Value,SKU,Location,On hand (current)\n";
 
-    public ApprovedShopifyExportApiTests(DealerSyncApiFactory factory) => _client = factory.CreateClient();
+    public ApprovedShopifyExportApiTests(DealerSyncApiFactory factory) => _client = AuthenticatedApiClient.Create(factory);
 
     private async Task Map(string part, string sku, bool verify)
     {

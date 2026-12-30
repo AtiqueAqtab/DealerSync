@@ -1,27 +1,34 @@
+import {useAuth} from "../../hooks/useAuth";
+import {usePageActive} from "../../hooks/usePageActive";
+import {matchesChange, rejectedWrite} from "../reconciliation/resultState";
+import {useReconciliation} from "../../hooks/useReconciliation";
+import ApiErrorNotice from "../../components/ApiErrorNotice";
+import {getApiErrorDisplay, type ApiErrorDisplay} from "../../api/client";
 import {useState} from "react";
 import {Plus} from "lucide-react";
 
 import {createSkuMapping} from "../../api/skuMappings";
 
 interface CreateMappingFormProps {
-    onCreated: () => Promise<void>;
+    confirmAwayFromMappings: () => Promise<void>;
 }
 
-export default function CreateMappingForm({
-                                              onCreated,
-                                          }: CreateMappingFormProps) {
+export default function CreateMappingForm({confirmAwayFromMappings}: CreateMappingFormProps) {
     const [lightspeedPartNumber, setLightspeedPartNumber] = useState("");
     const [shopifySku, setShopifySku] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | ApiErrorDisplay | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
 
+    const {request, state, isAuthenticatedGeneration} = useAuth();
+    const {workspace, pending} = useReconciliation();
+    const active = usePageActive();
     const handleSubmit = async (
         event: React.SubmitEvent<HTMLFormElement>
     ) => {
         event.preventDefault();
 
-        if (isSubmitting) return;
+        if (!active() || isSubmitting) return;
 
         const lightspeed = lightspeedPartNumber.trim();
         const shopify = shopifySku.trim();
@@ -39,30 +46,39 @@ export default function CreateMappingForm({
             return;
         }
 
+        const change = {lightspeedPartNumber: lightspeed, shopifySku: shopify};
+        const settle = workspace.beginChange(change);
+        if (!settle) return;
         setIsSubmitting(true);
-
         try {
-            await createSkuMapping({
-                lightspeedPartNumber: lightspeed,
-                shopifySku: shopify,
-            });
-
+            const saved = await createSkuMapping(request, change);
+            if (!isAuthenticatedGeneration(state.generation)) return;
+            if (!matchesChange(change, saved)) {
+                settle("uncertain");
+                if (active()) setError("Creation was not confirmed. Refresh the mappings.");
+                return;
+            }
+            settle("confirmed");
+            if (!active()) {
+                await confirmAwayFromMappings();
+                return;
+            }
             setLightspeedPartNumber("");
             setShopifySku("");
 
             setSuccess(
                 "Mapping created successfully. Verification is still required."
             );
-
-            await onCreated();
         } catch (err) {
+            if (!isAuthenticatedGeneration(state.generation)) return;
+            settle(rejectedWrite(err, "create") ? "rejected" : "uncertain");
+            if (!active()) return;
+            if (err instanceof Error && err.name === "AbortError") return;
             setError(
-                err instanceof Error
-                    ? err.message
-                    : "Unable to create SKU mapping."
+                getApiErrorDisplay(err, "Unable to create SKU mapping. Try again.")
             );
         } finally {
-            setIsSubmitting(false);
+            if (active()) setIsSubmitting(false);
         }
     };
 
@@ -129,12 +145,7 @@ export default function CreateMappingForm({
                 </div>
 
                 {error && (
-                    <p
-                        role="alert"
-                        className="text-sm text-red-600 dark:text-red-400"
-                    >
-                        {error}
-                    </p>
+                    <ApiErrorNotice error={error}/>
                 )}
 
                 {success && (
@@ -149,7 +160,7 @@ export default function CreateMappingForm({
                 <div className="flex justify-end">
                     <button
                         type="submit"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || pending}
                         className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Plus size={17}/>

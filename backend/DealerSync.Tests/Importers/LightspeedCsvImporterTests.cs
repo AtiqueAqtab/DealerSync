@@ -47,7 +47,7 @@ public class LightspeedCsvImporterTests
 
         var importer = new LightspeedCsvImporter();
 
-        Assert.Throws<FormatException>(() =>
+        Assert.Throws<DealerSync.Infrastructure.Importers.CsvInputException>(() =>
             importer.Import(reader));
     }
 }

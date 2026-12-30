@@ -399,7 +399,7 @@ public class SkuMatchingServiceTests
             }
         };
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(() =>
             _service.GetInventoryUpdates(matches));
     }
 
@@ -465,7 +465,7 @@ public class SkuMatchingServiceTests
         var service = new SkuMatchingService();
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(
             () => service.ReconcileShopify(
                 lightspeedItems,
                 shopifyItems));
@@ -507,7 +507,7 @@ public class SkuMatchingServiceTests
         var service = new SkuMatchingService();
 
         // Act & Assert
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(
             () => service.ReconcileShopify(
                 lightspeedItems,
                 shopifyItems));
@@ -592,7 +592,7 @@ public class SkuMatchingServiceTests
 
         var service = new SkuMatchingService();
 
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(
             () => service.ReconcileShopify(
                 lightspeedItems,
                 shopifyItems));
@@ -630,7 +630,7 @@ public class SkuMatchingServiceTests
 
         var service = new SkuMatchingService();
 
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(
             () => service.ReconcileShopify(
                 lightspeedItems,
                 shopifyItems));
@@ -662,7 +662,7 @@ public class SkuMatchingServiceTests
 
         var service = new SkuMatchingService();
 
-        var exception = Assert.Throws<InvalidOperationException>(
+        var exception = Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(
             () => service.ReconcileShopify(
                 lightspeedItems,
                 shopifyItems));
@@ -847,7 +847,7 @@ public class SkuMatchingServiceTests
             }
         };
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(() =>
             service.ReconcileShopify(
                 lightspeed,
                 shopify));
@@ -883,7 +883,7 @@ public class SkuMatchingServiceTests
             new VerifiedSkuMapping("BMW-123", "SHOP-456")
         };
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<DealerSync.Core.Models.InventoryValidationException>(() =>
             service.ReconcileShopify(
                 lightspeed,
                 shopify,

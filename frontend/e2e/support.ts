@@ -1,8 +1,11 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {expect, test as base} from '@playwright/test';
-import type {APIRequestContext, Page} from '@playwright/test';
+import type {Page} from '@playwright/test';
 import type {ReconciliationDetailedResponse} from '../src/types/reconciliation';
+import {inventoryRequest, withAuthenticatedSession} from './authenticated-context';
+import type {InventoryRequest} from './authenticated-context';
+import {withHttpsProfile} from './https-profile';
 import type {SkuMapping} from '../src/types/skuMapping';
 
 interface InventoryCase {
@@ -12,7 +15,24 @@ interface InventoryCase {
     supplierB: string;
 }
 
-export const test = base.extend<{inventory: InventoryCase; networkGuard: void}>({
+export const test = base.extend<{
+    inventory: InventoryCase;
+    inventoryApi: InventoryRequest;
+    networkGuard: void;
+    authenticate: boolean;
+}>({
+    authenticate: [true, {option: true}],
+    context: async ({baseURL, headless, authenticate}, provide) => {
+        if (!baseURL) throw new Error('The isolated frontend origin is required.');
+        await withHttpsProfile({baseURL, headless, serviceWorkers: 'block', acceptDownloads: true}, true,
+            context => authenticate
+                ? withAuthenticatedSession(context, baseURL, () => provide(context))
+                : provide(context));
+    },
+    inventoryApi: async ({context, baseURL}, provide) => {
+        if (!baseURL) throw new Error('The isolated frontend origin is required.');
+        await provide(inventoryRequest(context, baseURL));
+    },
     inventory: async ({baseURL}, provide, testInfo) => {
         // Stable within an attempt, distinct across tests, repeats, and runner invocations.
         const identity = [process.env.DEALERSYNC_E2E_RUN_ID, baseURL,
@@ -39,7 +59,7 @@ export const test = base.extend<{inventory: InventoryCase; networkGuard: void}>(
 export {expect} from '@playwright/test';
 
 export async function createSupplierMapping(
-    request: APIRequestContext, partNumber: string, shopifySku: string, verified: boolean,
+    request: InventoryRequest, partNumber: string, shopifySku: string, verified: boolean,
 ) {
     const response = await request.post('/api/sku-mappings', {
         data: {lightspeedPartNumber: partNumber, shopifySku},

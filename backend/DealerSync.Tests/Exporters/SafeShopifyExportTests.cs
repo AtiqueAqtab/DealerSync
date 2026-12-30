@@ -88,7 +88,7 @@ public class SafeShopifyExportTests
     [MemberData(nameof(InvalidIdentities))]
     public void Export_InvalidIdentityDoesNotWriteAPartialFile(ShopifyVariantIdentity? identity)
     {
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<DealerSync.Infrastructure.Exporters.ShopifyExportValidationException>(() =>
             new ShopifyInventoryCsvExporter().ExportToString([Update(Identity), Update(identity)]));
     }
 
@@ -115,7 +115,7 @@ public class SafeShopifyExportTests
         var path = Path.Combine(Path.GetTempPath(), $"dealersync-invalid-export-{Guid.NewGuid()}.csv");
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new ShopifyInventoryCsvExporter().Export(path,
+            Assert.Throws<DealerSync.Infrastructure.Exporters.ShopifyExportValidationException>(() => new ShopifyInventoryCsvExporter().Export(path,
                 [Update(Identity), Update(Identity with {Handle = ""})]));
             Assert.False(File.Exists(path));
         }
@@ -127,7 +127,7 @@ public class SafeShopifyExportTests
     {
         var first = new ShopifyInventoryItem {ExportIdentity = Identity};
         var second = new ShopifyInventoryItem {ExportIdentity = Identity with {Sku = "OTHER-SKU"}};
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<DealerSync.Infrastructure.Exporters.ShopifyExportValidationException>(() =>
             new ShopifyInventoryCsvExporter().ExportToString([Update(Identity)], [first, second]));
     }
 
@@ -135,7 +135,7 @@ public class SafeShopifyExportTests
     public void Export_RejectsChangedCurrentStock()
     {
         var source = new ShopifyInventoryItem {ExportIdentity = Identity, CurrentQuantity = 2};
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<DealerSync.Infrastructure.Exporters.ShopifyExportValidationException>(() =>
             new ShopifyInventoryCsvExporter().ExportToString([Update(Identity)], [source]));
     }
 
@@ -143,13 +143,13 @@ public class SafeShopifyExportTests
     public void Export_RejectsFilesAboveShopifyLimit()
     {
         var identity = Identity with {Title = new string('x', 15_000_000)};
-        Assert.Throws<InvalidOperationException>(() => new ShopifyInventoryCsvExporter().ExportToString([Update(identity)]));
+        Assert.Throws<DealerSync.Infrastructure.Exporters.ShopifyExportValidationException>(() => new ShopifyInventoryCsvExporter().ExportToString([Update(identity)]));
     }
 
     [Fact]
     public void Export_LocationCaseIsNotNormalized()
     {
-        Assert.Throws<InvalidOperationException>(() => new ShopifyInventoryCsvExporter().ExportToString([
+        Assert.Throws<DealerSync.Infrastructure.Exporters.ShopifyExportValidationException>(() => new ShopifyInventoryCsvExporter().ExportToString([
             Update(Identity), Update(Identity with {Sku = "OTHER-SKU", Handle = "other", Location = "OTTAWA EAST"})]));
     }
 
@@ -158,7 +158,7 @@ public class SafeShopifyExportTests
     [InlineData("   ")]
     public void Import_MissingSkuDoesNotSilentlyDiscardSourceIdentity(string sku)
     {
-        Assert.Throws<FormatException>(() => new ShopifyCsvImporter().Import(new StringReader(
+        Assert.Throws<DealerSync.Infrastructure.Importers.CsvInputException>(() => new ShopifyCsvImporter().Import(new StringReader(
             $"SKU,Title,Location,On hand (current)\n{sku},Product,Ottawa,2\n")));
     }
 
@@ -169,7 +169,7 @@ public class SafeShopifyExportTests
     {
         var row = headers.StartsWith("Handle,Handle", StringComparison.Ordinal)
             ? "a,a,Product,TEST-SKU,Ottawa,2" : "a,Blue,Blue,Product,TEST-SKU,Ottawa,2";
-        Assert.Throws<FormatException>(() => new ShopifyCsvImporter().Import(new StringReader(headers + "\n" + row + "\n")));
+        Assert.Throws<DealerSync.Infrastructure.Importers.CsvInputException>(() => new ShopifyCsvImporter().Import(new StringReader(headers + "\n" + row + "\n")));
     }
 
     [Theory]

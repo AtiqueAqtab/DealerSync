@@ -33,13 +33,13 @@ public class ShopifyInventoryCsvExporter
             if (identity is null || !sourceKeys.Contains(identity) ||
                 identity.Sku.Trim() != update.Sku || identity.Location.Trim() != update.Location ||
                 update.NewQuantity < 0)
-                throw new InvalidOperationException("An approved update has inconsistent source identity or quantity.");
+                throw new ShopifyExportValidationException("An approved update has inconsistent source identity or quantity.");
             if (currentQuantities is not null && (!currentQuantities.TryGetValue(identity, out var current) ||
                     current != update.CurrentQuantity))
-                throw new InvalidOperationException("An approved update does not preserve the original current quantity.");
+                throw new ShopifyExportValidationException("An approved update does not preserve the original current quantity.");
         }
         if (approved.GroupBy(update => update.ExportIdentity).Any(group => group.Count() > 1))
-            throw new InvalidOperationException("Duplicate approved inventory updates are ambiguous.");
+            throw new ShopifyExportValidationException("Duplicate approved inventory updates are ambiguous.");
 
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture, leaveOpen: true))
@@ -60,7 +60,7 @@ public class ShopifyInventoryCsvExporter
         }
         var output = writer.ToString();
         if (Encoding.UTF8.GetByteCount(output) + 3 > 15_000_000)
-            throw new InvalidOperationException("The update file exceeds Shopify's 15 MB limit. Reconcile a smaller input.");
+            throw new ShopifyExportValidationException("The update file exceeds Shopify's 15 MB limit. Reconcile a smaller input.");
         return output;
     }
 
@@ -81,25 +81,25 @@ public class ShopifyInventoryCsvExporter
                 !Regex.IsMatch(identity.Handle, @"^[\p{L}\p{Nd}-]+$") ||
                 string.IsNullOrWhiteSpace(identity.Option1Value) ||
                 string.IsNullOrWhiteSpace(identity.Sku) || string.IsNullOrWhiteSpace(identity.Location))
-                throw new InvalidOperationException("Source identity is incomplete. Keep the source Handle, SKU, location, and required option values from the All states export.");
+                throw new ShopifyExportValidationException("Source identity is incomplete. Keep the source Handle, SKU, location, and required option values from the All states export.");
             if ((!string.IsNullOrEmpty(identity.Option2Name) && string.IsNullOrWhiteSpace(identity.Option2Value)) ||
                 (!string.IsNullOrEmpty(identity.Option3Name) && string.IsNullOrWhiteSpace(identity.Option3Value)) ||
                 (!string.IsNullOrEmpty(identity.Option2Value) && string.IsNullOrWhiteSpace(identity.Option2Value)) ||
                 (!string.IsNullOrEmpty(identity.Option3Value) && string.IsNullOrWhiteSpace(identity.Option3Value)) ||
                 (!string.IsNullOrWhiteSpace(identity.Option3Value) && string.IsNullOrWhiteSpace(identity.Option2Value)))
-                throw new InvalidOperationException("An applicable option value is missing or option values contain a gap.");
+                throw new ShopifyExportValidationException("An applicable option value is missing or option values contain a gap.");
             if (new[] {identity.Handle, identity.Title, identity.Option1Name, identity.Option1Value,
                     identity.Option2Name, identity.Option2Value, identity.Option3Name, identity.Option3Value,
                     identity.Sku, identity.Location}.Any(CsvTextSafety.IsFormulaLike))
-                throw new InvalidOperationException("Source text is formula-like. Identity was not modified; review the input before exporting.");
+                throw new ShopifyExportValidationException("Source text is formula-like. Identity was not modified; review the input before exporting.");
         }
         var valid = identities.Select(identity => identity!).ToList();
         if (valid.Select(identity => identity.Location).Distinct(StringComparer.Ordinal).Count() > 1)
-            throw new InvalidOperationException("Export requires one exact, case-sensitive Shopify location.");
+            throw new ShopifyExportValidationException("Export requires one exact, case-sensitive Shopify location.");
         // Do not use delimiters in keys: option values can themselves contain them.
         if (valid.GroupBy(identity => (identity.Handle.ToUpperInvariant(),
                 identity.Option1Value.ToUpperInvariant(), identity.Option2Value?.ToUpperInvariant() ?? string.Empty,
                 identity.Option3Value?.ToUpperInvariant() ?? string.Empty, identity.Location)).Any(group => group.Count() > 1))
-            throw new InvalidOperationException("Duplicate product/variant/location identity is ambiguous, even when SKUs differ.");
+            throw new ShopifyExportValidationException("Duplicate product/variant/location identity is ambiguous, even when SKUs differ.");
     }
 }

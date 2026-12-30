@@ -26,7 +26,7 @@ const scenarios = [
 ] as const;
 
 for (const scenario of scenarios) {
-    test(scenario.title, async ({page, request, inventory}) => {
+    test(scenario.title, async ({page, inventoryApi: request, inventory}) => {
         await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
         await createSupplierMapping(request, inventory.supplierB, inventory.shopifySku, scenario.verifySecond);
 

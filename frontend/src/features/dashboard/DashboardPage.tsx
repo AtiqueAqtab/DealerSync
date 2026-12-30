@@ -1,3 +1,4 @@
+import ApiErrorNotice from "../../components/ApiErrorNotice";
 import {Link} from "react-router";
 import {useReconciliationHistory} from "../../hooks/useReconciliationHistory";
 import CoverageChart from "./CoverageChart";
@@ -53,12 +54,7 @@ export default function DashboardPage() {
                             Loading reconciliation history...
                         </p>
                     ) : error ? (
-                        <p
-                            role="alert"
-                            className="text-sm text-red-600 dark:text-red-400"
-                        >
-                            {error}
-                        </p>
+                        <ApiErrorNotice error={error}/>
                     ) : latestRun ? (
                         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_260px]">
 

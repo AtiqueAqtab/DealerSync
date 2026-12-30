@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {randomBytes, randomUUID} from 'node:crypto';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {pbkdf2Sync, randomBytes, randomUUID} from 'node:crypto';
+import {mkdir, mkdtemp, readFile, readdir, realpath, rm} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
-import {dirname, join, resolve} from 'node:path';
+import {dirname, isAbsolute, join, relative, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {createTestCertificates, getHttpsResponse} from './tls.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const frontend = join(root, 'frontend');
@@ -35,14 +36,20 @@ Object.assign(environment, {
     ASPNETCORE_ENVIRONMENT: 'Testing',
     DOTNET_CLI_TELEMETRY_OPTOUT: '1',
     DOTNET_NOLOGO: '1',
+    DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false',
+    NODE_TLS_REJECT_UNAUTHORIZED: '1',
 });
 
-function start(command, args, {cwd = root, env = environment, capture = false} = {}) {
+function start(command, args, {cwd = root, env = environment, capture = false, quiet = false, input} = {}) {
     if (interrupted) throw new Error('Test run interrupted.');
     const child = spawn(command, args, {
         cwd, env, detached: true,
-        stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+        stdio: capture ? [input === undefined ? 'ignore' : 'pipe', 'pipe', quiet ? 'ignore' : 'inherit'] : 'inherit',
     });
+    if (input !== undefined) {
+        child.stdin.on('error', () => { /* The process exit reports write failures. */ });
+        child.stdin.end(input);
+    }
     let stdout = '';
     if (capture) child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
     const entry = {child, finished: false};
@@ -70,7 +77,13 @@ async function run(command, args, options) {
 function signalGroup(entry, signal) {
     if (!entry.child.pid) return;
     try { process.kill(-entry.child.pid, signal); }
-    catch (error) { if (error.code !== 'ESRCH') throw error; }
+    catch (error) {
+        if (error.code === 'ESRCH') return;
+        // A reaped group leader may leave a protected Chromium helper briefly behind
+        // on macOS. Keep cleaning owned resources after the child itself has exited.
+        if (error.code === 'EPERM' && entry.finished) return;
+        throw error;
+    }
 }
 
 for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
@@ -156,8 +169,22 @@ async function cleanup() {
 
 try {
     if (process.platform === 'win32') throw new Error('This first runner supports macOS and Linux process groups.');
-    if (process.argv.slice(2).some((arg) => arg !== '--headed')) throw new Error('Only --headed is supported.');
-    temporaryDirectory = await mkdtemp(join(tmpdir(), 'dealersync-e2e-'));
+    const args = process.argv.slice(2);
+    if (args.some(arg => !['--headed', '--smoke'].includes(arg))) {
+        throw new Error('Supported options are --headed and --smoke.');
+    }
+    const smoke = args.includes('--smoke');
+    const tempRoot = await realpath(tmpdir());
+    const relativeTemp = relative(await realpath(root), tempRoot);
+    if (!isAbsolute(relativeTemp) && relativeTemp !== '..' && !relativeTemp.startsWith('../')) {
+        throw new Error('Select a temporary directory outside the repository.');
+    }
+    temporaryDirectory = await mkdtemp(join(tempRoot, 'dealersync-e2e-'));
+    const tls = await createTestCertificates(temporaryDirectory,
+        (command, arguments_, options) => run(command, arguments_, {...options, quiet: true}));
+    const ca = await readFile(tls.ca);
+    const apiHome = join(temporaryDirectory, 'api-home');
+    await mkdir(apiHome);
     console.log(`[e2e] Creating ${containerName} (PostgreSQL 17, temporary memory-backed storage).`);
     containerCreationAttempted = true;
     containerId = await run('docker', [
@@ -188,49 +215,118 @@ try {
     const apiEnvironment = {
         ...environment, ConnectionStrings__DefaultConnection: connection,
         Logging__LogLevel__Default: 'Warning',
+        // All isolated browser contexts share one loopback proxy peer.
+        LoginLimits__PerSourcePerMinute: '100',
+        LoginLimits__GlobalPerMinute: '100',
     };
     console.log('[e2e] Building the API and applying existing migrations to the verified test database.');
-    await run('dotnet', ['build', 'backend/DealerSync.Api', '--verbosity', 'quiet'], {env: apiEnvironment});
-    await run('dotnet', [
-        'ef', 'database', 'update', '--no-build',
-        '--project', 'backend/DealerSync.Infrastructure',
-        '--startup-project', 'backend/DealerSync.Api', '--connection', connection,
-    ], {env: apiEnvironment});
+    await run('dotnet', ['build', 'backend/DealerSync.Api', '--verbosity', 'quiet', '-nodeReuse:false'], {env: apiEnvironment});
+    for (const context of ['DealerSyncDbContext', 'DealerSyncIdentityDbContext']) {
+        await run('dotnet', [
+            'ef', 'database', 'update', '--no-build', '--context', context,
+            '--project', 'backend/DealerSync.Infrastructure',
+            '--startup-project', 'backend/DealerSync.Api', '--connection', connection,
+        ], {env: apiEnvironment});
+    }
+
+    const schemaReady = await run('docker', [
+        'exec', containerId, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', username, '-d', database, '-Atc',
+        `SELECT current_database() = '${database}'
+            AND to_regclass('public."SkuMappings"') IS NOT NULL
+            AND to_regclass('public."ReconciliationRuns"') IS NOT NULL
+            AND to_regclass('identity."AspNetUsers"') IS NOT NULL
+            AND to_regclass('identity."StaffSessions"') IS NOT NULL
+            AND to_regclass('identity."AdministratorBootstrap"') IS NOT NULL;`,
+    ], {capture: true});
+    assert.equal(schemaReady, 't', 'Disposable PostgreSQL schema readiness check failed.');
 
     const apiPort = await reservePort();
     const frontendPort = await reservePort();
-    const apiUrl = `http://127.0.0.1:${apiPort.port}`;
-    const baseUrl = `http://127.0.0.1:${frontendPort.port}`;
+    const apiUrl = `https://127.0.0.1:${apiPort.port}`;
+    const baseUrl = `https://127.0.0.1:${frontendPort.port}`;
     await apiPort.release();
     const api = start('dotnet', [
         join(root, 'backend/DealerSync.Api/bin/Debug/net10.0/DealerSync.Api.dll'),
         '--urls', apiUrl,
-    ], {cwd: temporaryDirectory, env: apiEnvironment});
-    await waitUntil(async () => {
-        const response = await fetch(`${apiUrl}/api/reconciliation/history`, {
-            redirect: 'error', signal: AbortSignal.timeout(2_000),
-        });
-        return response.ok && JSON.stringify(await response.json()) === '[]';
-    }, 'the API and its empty test database', api);
+    ], {cwd: temporaryDirectory, env: {
+        ...apiEnvironment, HOME: apiHome,
+        Kestrel__Certificates__Default__Path: tls.api.cert,
+        Kestrel__Certificates__Default__KeyPath: tls.api.key,
+    }});
+    const healthy = async url => await getHttpsResponse(url + '/api/health', ca) === 200;
+    await waitUntil(() => healthy(apiUrl), 'HTTPS API liveness', api);
 
-    const browserEnvironment = {
+    const viteEnvironment = {
         ...environment, DEALERSYNC_E2E_RUN_ID: runId,
         DEALERSYNC_E2E_API_URL: apiUrl, DEALERSYNC_E2E_BASE_URL: baseUrl,
+        DEALERSYNC_E2E_CA: tls.ca,
+        DEALERSYNC_E2E_VITE_CERT: tls.frontend.cert, DEALERSYNC_E2E_VITE_KEY: tls.frontend.key,
     };
-    await frontendPort.release();
-    const vite = start(process.execPath, [
+    const startVite = env => start(process.execPath, [
         'node_modules/vite/bin/vite.js', '--config', 'e2e/vite.config.ts', '--mode', 'test',
-    ], {cwd: frontend, env: browserEnvironment});
-    await waitUntil(async () => {
-        const response = await fetch(`${baseUrl}/api/reconciliation/history`, {
-            redirect: 'error', signal: AbortSignal.timeout(2_000),
+    ], {cwd: frontend, env});
+    await frontendPort.release();
+    const vite = startVite(viteEnvironment);
+    await waitUntil(() => healthy(baseUrl), 'verified HTTPS frontend proxy', vite);
+
+    const browserEnvironment = {
+        ...environment, DEALERSYNC_E2E_RUN_ID: runId, DEALERSYNC_E2E_BASE_URL: baseUrl,
+        DEALERSYNC_E2E_CA: tls.ca, DEALERSYNC_E2E_TEMP: temporaryDirectory,
+        NODE_EXTRA_CA_CERTS: tls.ca,
+        PLAYWRIGHT_NO_COPY_PROMPT: '1',
+    };
+    // Seed one disposable browser fixture in the verified container. Identity V3's
+    // interoperable test fixture format avoids adding a provisioning endpoint or CLI.
+    const loginName = 'SyntheticBrowser-' + runId;
+    const loginPassword = randomBytes(24).toString('hex');
+    const salt = randomBytes(16);
+    const header = Buffer.alloc(13);
+    header[0] = 1;
+    header.writeUInt32BE(2, 1); // Identity V3 PBKDF2-HMAC-SHA512.
+    header.writeUInt32BE(100_000, 5);
+    header.writeUInt32BE(salt.length, 9);
+    const hash = Buffer.concat([header, salt, pbkdf2Sync(loginPassword, salt, 100_000, 32, 'sha512')])
+        .toString('base64');
+    const seedSql = `INSERT INTO identity."AspNetUsers"
+        ("Id", "UserName", "NormalizedUserName", "PasswordHash", "SecurityStamp", "ConcurrencyStamp",
+         "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount")
+        VALUES ('${randomUUID()}', '${loginName}', '${loginName.toUpperCase()}', '${hash}',
+                '${randomUUID()}', '${randomUUID()}', false, false, false, true, 0);`;
+    await run('docker', ['exec', '-i', containerId, 'psql', '-q', '-v', 'ON_ERROR_STOP=1',
+        '-U', username, '-d', database], {capture: true, quiet: true, input: seedSql});
+    Object.assign(browserEnvironment, {
+        DEALERSYNC_E2E_USERNAME: loginName, DEALERSYNC_E2E_PASSWORD: loginPassword,
+    });
+    if (smoke) {
+        const negativePort = await reservePort();
+        const negativeUrl = `https://127.0.0.1:${negativePort.port}`;
+        await negativePort.release();
+        const negativeProxy = startVite({
+            ...viteEnvironment, DEALERSYNC_E2E_BASE_URL: negativeUrl, DEALERSYNC_E2E_CA: tls.unrelatedCa,
         });
-        return response.ok && JSON.stringify(await response.json()) === '[]';
-    }, 'the frontend proxy and test API', vite);
-    console.log('[e2e] Running Chromium reconciliation tests against the isolated stack.');
+        // Wait for the frontend itself so a refused connection cannot satisfy the negative TLS test.
+        await waitUntil(async () => await getHttpsResponse(negativeUrl + '/', ca) === 200,
+            'negative-control HTTPS frontend', negativeProxy);
+        Object.assign(browserEnvironment, {
+            DEALERSYNC_E2E_BAD_PROXY_URL: negativeUrl,
+            DEALERSYNC_E2E_MISMATCH_CERT: tls.mismatch.cert,
+            DEALERSYNC_E2E_MISMATCH_KEY: tls.mismatch.key,
+        });
+    }
+
+    if (smoke) browserEnvironment.DEALERSYNC_E2E_HTTPS_SMOKE = '1';
+    console.log(smoke ? '[e2e] Running HTTPS security smoke tests.' :
+        '[e2e] Running Chromium reconciliation tests against the isolated HTTPS stack.');
     await run(process.execPath, [
-        'node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2),
+        'node_modules/@playwright/test/cli.js', 'test',
+        ...(args.includes('--headed') ? ['--headed'] : []),
     ], {cwd: frontend, env: browserEnvironment});
+
+    if (smoke) {
+        const keyFiles = await readdir(join(apiHome, '.aspnet', 'DataProtection-Keys'));
+        assert(keyFiles.some(name => /^key-.*\.xml$/.test(name)), 'API did not create an isolated Data Protection key.');
+        console.log('[e2e] Verified that the API created its Data Protection key inside the run directory.');
+    }
 } catch (error) {
     console.error(`[e2e] ${error.message}`);
     process.exitCode = interrupted || 1;

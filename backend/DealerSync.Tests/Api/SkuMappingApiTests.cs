@@ -13,7 +13,7 @@ public class SkuMappingApiTests
 
     public SkuMappingApiTests(DealerSyncApiFactory factory)
     {
-        _client = factory.CreateClient();
+        _client = AuthenticatedApiClient.Create(factory);
     }
 
     [Fact]

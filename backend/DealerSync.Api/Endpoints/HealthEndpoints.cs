@@ -2,6 +2,8 @@ namespace DealerSync.Api.Endpoints;
 
 public static class HealthEndpoints
 {
+    internal const string EndpointName = "GetHealth";
+
     public static void MapHealthEndpoints(this WebApplication app)
     {
         app.MapGet("/api/health", () =>
@@ -13,7 +15,8 @@ public static class HealthEndpoints
                     Version = "0.2.0"
                 });
             })
-            .WithName("GetHealth")
+            .AllowAnonymous()
+            .WithName(EndpointName)
             .WithTags("Health");
     }
 }

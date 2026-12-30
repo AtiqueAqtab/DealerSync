@@ -1,3 +1,6 @@
+import AuthProvider from "./features/auth/AuthProvider";
+import AuthBoundary from "./features/auth/AuthBoundary";
+import {useAuth} from "./hooks/useAuth";
 import {BrowserRouter, Route, Routes} from "react-router";
 import AppLayout from "./components/layout/AppLayout";
 import {ThemeProvider} from "./components/layout/ThemeProvider";
@@ -21,44 +24,59 @@ function PlaceholderPage({title}: { title: string }) {
     );
 }
 
+function Workspace() {
+    const {state} = useAuth();
+    return (
+        <ReconciliationProvider key={state.generation}>
+
+            <Routes>
+                <Route element={<AppLayout/>}>
+                    <Route index element={<DashboardPage/>}/>
+
+                    <Route
+                        path="reconcile"
+                        element={<ReconciliationPage/>}
+                    />
+
+                    <Route
+                        path="inventory"
+                        element={<InventoryPage/>}
+                    />
+
+                    <Route
+                        path="mappings"
+                        element={<MappingsPage/>}
+                    />
+
+                    <Route
+                        path="history"
+                        element={<PlaceholderPage title="Reconciliation History"/>}
+                    />
+
+                    <Route
+                        path="settings"
+                        element={<PlaceholderPage title="Settings"/>}
+                    />
+                </Route>
+            </Routes>
+        </ReconciliationProvider>
+    );
+}
+
 export default function App() {
+    if (window.location.protocol !== "https:") {
+        return <main className="ds-auth ds-main">
+            <h1>HTTPS is required</h1>
+            <p>Open DealerSync using its trusted HTTPS address to sign in.</p>
+        </main>;
+    }
     return (
         <ThemeProvider>
-            <ReconciliationProvider>
-
-                <BrowserRouter>
-                    <Routes>
-                        <Route element={<AppLayout/>}>
-                            <Route index element={<DashboardPage/>}/>
-
-                            <Route
-                                path="reconcile"
-                                element={<ReconciliationPage/>}
-                            />
-
-                            <Route
-                                path="inventory"
-                                element={<InventoryPage/>}
-                            />
-
-                            <Route
-                                path="mappings"
-                                element={<MappingsPage/>}
-                            />
-
-                            <Route
-                                path="history"
-                                element={<PlaceholderPage title="Reconciliation History"/>}
-                            />
-
-                            <Route
-                                path="settings"
-                                element={<PlaceholderPage title="Settings"/>}
-                            />
-                        </Route>
-                    </Routes>
-                </BrowserRouter>
-            </ReconciliationProvider>
+            <BrowserRouter>
+                <AuthProvider>
+                    <AuthBoundary><Workspace/></AuthBoundary>
+                </AuthProvider>
+            </BrowserRouter>
         </ThemeProvider>
     );
 }

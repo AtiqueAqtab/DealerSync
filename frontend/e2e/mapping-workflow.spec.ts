@@ -67,7 +67,7 @@ async function expectCleared(page: Page) {
     await expect(page.getByRole('button', {name: 'Run Reconciliation', exact: true})).toBeDisabled();
 }
 
-test('create an unverified mapping, verify it through React, and reconcile fresh inventory', async ({page, request, inventory}) => {
+test('create an unverified mapping, verify it through React, and reconcile fresh inventory', async ({page, inventoryApi: request, inventory}) => {
     // A is background setup; creation and verification of B must use browser controls.
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await page.goto('/mappings');
@@ -118,7 +118,7 @@ test('create an unverified mapping, verify it through React, and reconcile fresh
     await expect(contributions.filter({hasText: inventory.supplierB})).toContainText('Qty: 4 · Verified');
 });
 
-test('successful mapping creation clears old approvals while a failed creation preserves them', async ({page, request, inventory}) => {
+test('successful mapping creation clears old approvals while a failed creation preserves them', async ({page, inventoryApi: request, inventory}) => {
     await createSupplierMapping(request, inventory.supplierA, inventory.shopifySku, true);
     await page.goto('/reconcile');
     const response = await uploadInventoryOnPage(page, inventory, 'lightspeed-suppliers.csv');
@@ -132,7 +132,12 @@ test('successful mapping creation clears old approvals while a failed creation p
     // A real duplicate POST returns 409. Failure must not invalidate the valid result.
     const duplicate = await submitMapping(page, inventory.supplierA, inventory.shopifySku);
     expect(duplicate.status()).toBe(409);
-    expect(await duplicate.json()).toEqual({error: 'This Lightspeed part number is already mapped.'});
+    const duplicateBody = await duplicate.json();
+    expect(duplicateBody).toMatchObject({error: 'This Lightspeed part number is already mapped.'});
+    const reference = duplicate.headers()['x-correlation-id'];
+    expect(reference).toMatch(/^[a-f0-9]{32}$/);
+    expect(duplicateBody.correlationId).toBe(reference);
+    await expect(page.getByRole('textbox', {name: 'Error reference', exact: true})).toHaveValue(reference);
     await expect(page.getByRole('alert')).toHaveText('This Lightspeed part number is already mapped.');
     await navigate(page, 'Reconciliation');
     await expect(page.getByRole('heading', {name: 'Reconciliation Results', exact: true})).toBeVisible();
